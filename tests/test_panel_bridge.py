@@ -458,3 +458,23 @@ def test_initialize_registers_panel_api(tmp_path, clock):
         finally:
             loop2.close()
         plugin.external.stop()
+
+
+def test_panel_view_html_waits_for_bridge_and_normalizes_endpoints():
+    """面板视图 HTML：必须等宿主注入的 bridge SDK 就绪（type=module + 轮询），
+    并且调用 bridge 时统一去掉 endpoint 前导斜杠。"""
+    from pathlib import Path
+
+    html = (Path(__file__).resolve().parents[1] / "views" / "panel" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert '<script type="module">' in html
+    assert "AstrBotPluginView" in html
+    assert "waitForBridge" in html
+    assert "bridge.ready()" in html
+    # 所有 bridge 调用都经过 ep() 归一化（去掉前导斜杠）
+    assert 'bridge.apiGet(ep(path)' in html
+    assert 'bridge.apiPost(ep(path)' in html
+    assert 'replace(/^\\/+/, "")' in html
+    # 宿主在 </body> 前追加 bridge SDK script，故本脚本不能同步假设 bridge 已存在
+    assert "if (!bridge)" in html

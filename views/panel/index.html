@@ -107,9 +107,21 @@
   </section>
 </main>
 <div class="toast" id="toast"></div>
-<script>
-(function () {
-  const bridge = window.AstrBotPluginPage || window.AstrBotPluginView || null;
+<script type="module">
+(async function () {
+  // AstrBot 宿主把 bridge SDK 的 script 标签追加在 </body> 前（位于本脚本之后），
+  // 因此这里用 type="module"（延迟到解析结束后执行）+ 轮询等待 SDK 就绪。
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function waitForBridge(timeoutMs) {
+    const deadline = Date.now() + (timeoutMs || 8000);
+    while (Date.now() < deadline) {
+      const b = window.AstrBotPluginView || window.AstrBotPluginPage || null;
+      if (b) return b;
+      await sleep(50);
+    }
+    return window.AstrBotPluginView || window.AstrBotPluginPage || null;
+  }
+  const bridge = await waitForBridge(8000);
   const $ = (id) => document.getElementById(id);
   const state = { cfgItems: [], cfgDirty: {} };
 
@@ -122,13 +134,16 @@
   function esc(v) {
     return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
+  // bridge 的 endpoint 不带插件名（宿主自动拼到
+  // /api/v1/plugins/extensions/<plugin>/<endpoint>），这里统一去掉前导 "/"。
+  function ep(path) { return String(path || "").replace(/^\/+/, ""); }
   async function apiGet(path, params) {
     if (!bridge) throw new Error("未在 AstrBot 面板中打开");
-    return await bridge.apiGet(path, params || {});
+    return await bridge.apiGet(ep(path), params || {});
   }
   async function apiPost(path, body) {
     if (!bridge) throw new Error("未在 AstrBot 面板中打开");
-    return await bridge.apiPost(path, body || {});
+    return await bridge.apiPost(ep(path), body || {});
   }
   function table(headers, rows) {
     if (!rows || !rows.length) return '<div class="muted">暂无数据</div>';
@@ -352,8 +367,16 @@
   });
 
   if (!bridge) {
-    $("overview-body").innerHTML = '<div class="warn">请从 AstrBot 面板的插件页面打开本页面（未检测到 AstrBotPluginPage 桥接）。</div>';
+    $("overview-body").innerHTML =
+      '<div class="warn">未检测到 AstrBot 插件视图桥接（AstrBotPluginView）。' +
+      "请从 AstrBot 面板 → 插件 → 「拟人陪伴」→ 面板 打开本页面；" +
+      "不要直接复制 iframe 地址或在新标签页打开。</div>";
   } else {
+    try {
+      await Promise.race([bridge.ready(), sleep(4000)]);
+    } catch (e) {
+      /* ready() 超时也继续：apiGet/apiPost 仍可用 */
+    }
     loadOverview();
   }
 })();

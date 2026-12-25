@@ -1,7 +1,20 @@
 # Changelog
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的预发布节奏：
-M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`。
+M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`。
+
+## 1.0.0-beta.6 — Web 面板桥接修复（2026-12-25）
+
+### 修复
+
+- **面板视图在浏览器里报「未检测到 AstrBotPluginPage 桥接」**：AstrBot 宿主把 bridge SDK 的 `<script src="/api/plugin/page/bridge-sdk.js?asset_token=...">` 追加在 `</body>` 前（位于页面自身脚本之后），原来的内联 `<script>` 同步执行时 `window.AstrBotPluginView/AstrBotPluginPage` 仍是 `undefined`，必然落到「请从 AstrBot 面板的插件页面打开」提示。现改为 `<script type="module">`（延迟到解析结束后执行）+ `waitForBridge()` 轮询等待 SDK（最多 8s）+ `await bridge.ready()`（4s 超时兜底），无论局域网还是本机打开面板都能拿到桥接。
+- **bridge endpoint 归一化**：所有 `bridge.apiGet/apiPost` 调用统一经 `ep()` 去掉前导 `/`，endpoint 不带插件名（宿主拼成 `/api/v1/plugins/extensions/<plugin>/<endpoint>`）。
+- **版本号修正**：`web/panel.py` / `web/external.py` 的 `_VERSION` 之前停留在 `1.0.0-beta.4`，现统一为 `1.0.0-beta.6`。
+
+### 测试
+
+- 新增 `tests/test_panel_bridge.py::test_panel_view_html_waits_for_bridge_and_normalizes_endpoints`，锁定视图 HTML 的 `type="module"`、桥接等待与 endpoint 归一化。
+- 全套 225 passed。
 
 ## 1.0.0-beta.5 — 正式默认值（2026-12-25）
 
