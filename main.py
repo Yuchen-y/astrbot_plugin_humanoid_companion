@@ -120,6 +120,9 @@ try:
     from .roleplay.state import StateManager
     from .roleplay.updater import Updater
     from .roleplay.weather import WeatherManager
+    from .web.bridge import CompanionBridge
+    from .web.external import ExternalApi
+    from .web.panel import PanelService
 except ImportError:  # 以顶层模块方式导入（单测直接 import main）
     _root = str(Path(__file__).resolve().parent.parent)
     if _root not in sys.path:
@@ -145,6 +148,9 @@ except ImportError:  # 以顶层模块方式导入（单测直接 import main）
     from astrbot_plugin_humanoid_companion.roleplay.state import StateManager  # type: ignore
     from astrbot_plugin_humanoid_companion.roleplay.updater import Updater  # type: ignore
     from astrbot_plugin_humanoid_companion.roleplay.weather import WeatherManager  # type: ignore
+    from astrbot_plugin_humanoid_companion.web.bridge import CompanionBridge  # type: ignore
+    from astrbot_plugin_humanoid_companion.web.external import ExternalApi  # type: ignore
+    from astrbot_plugin_humanoid_companion.web.panel import PanelService  # type: ignore
 
 
 # ---------------------------------------------------------------------- 工具
@@ -348,7 +354,7 @@ class HumanoidCompanionPlugin(Star):
         try:
             self._build(config)
             self._ready = True
-            logger.info("[%s] 已加载（M3）：数据目录 %s", PLUGIN_NAME, self.data_dir)
+            logger.info("[%s] 已加载（M4）：数据目录 %s", PLUGIN_NAME, self.data_dir)
         except Exception as exc:  # 初始化失败不抛出，插件保持可查看错误
             self._error = f"{type(exc).__name__}: {exc}"
             logger.error("[%s] 初始化失败：%s", PLUGIN_NAME, self._error, exc_info=True)
@@ -360,6 +366,9 @@ class HumanoidCompanionPlugin(Star):
             self.provider = Provider(self.config, None, context)
             self.memory = None
             self.proactive = None
+            self.bridge = None
+            self.panel = None
+            self.external = None
             self.commands = CompanionCommands(self)
 
     # ------------------------------------------------------------------ 组装
@@ -433,7 +442,14 @@ class HumanoidCompanionPlugin(Star):
             provider=self.provider,
             context=self.context,
         )
+        self.bridge = CompanionBridge(self)
+        self.panel = PanelService(self)
+        self.external = ExternalApi(self)
         self.commands = CompanionCommands(self)
+
+    def role_id(self) -> str:
+        """面板/桥接使用的默认角色（角色按用户绑定由 config.role_for 解析）。"""
+        return "default"
 
     def _data_root_for_migration(self) -> Path | None:
         """推断 AstrBot 的 data 目录（本插件数据目录的上一级）。"""
@@ -459,7 +475,7 @@ class HumanoidCompanionPlugin(Star):
 
     # ------------------------------------------------------------------ 生命周期
     async def initialize(self) -> None:
-        """AstrBot 生命周期钩子：启动主动消息心跳（M3）。"""
+        """AstrBot 生命周期钩子：启动主动消息心跳（M3）与面板/外部 API（M4）。"""
         if self._error or not self._ready or self.db is None:
             return
         try:
@@ -469,6 +485,17 @@ class HumanoidCompanionPlugin(Star):
                 await self.proactive.start()
         except Exception as exc:
             logger.debug("主动消息心跳启动失败: %s", exc)
+        try:
+            if self.panel is not None:
+                routes = self.panel.register(self.context)
+                logger.debug("面板 API 已注册 %d 条", len(routes or []))
+        except Exception as exc:
+            logger.debug("面板 API 注册失败: %s", exc)
+        try:
+            if self.external is not None:
+                self.external.start()
+        except Exception as exc:
+            logger.debug("外部 API 启动失败: %s", exc)
 
     def _spawn(self, coro: Any) -> None:
         try:
@@ -499,6 +526,11 @@ class HumanoidCompanionPlugin(Star):
         try:
             if getattr(self, "proactive", None) is not None:
                 await self.proactive.stop()
+        except Exception:
+            pass
+        try:
+            if getattr(self, "external", None) is not None:
+                self.external.stop()
         except Exception:
             pass
         for task in list(self._tasks):

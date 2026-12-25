@@ -1,0 +1,460 @@
+"""M4 测试：桥接 API、面板数据/注册、外部 HTTP API、导出导入、命令集成。"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import time
+import types
+import urllib.request
+
+import pytest
+
+if not os.environ.get("TZ"):
+    os.environ["TZ"] = "Asia/Shanghai"
+    time.tzset()
+
+from astrbot_plugin_humanoid_companion.core.config import Config
+from astrbot_plugin_humanoid_companion.core.db import Database
+from astrbot_plugin_humanoid_companion.main import HumanoidCompanionPlugin
+from astrbot_plugin_humanoid_companion.memory.store import Memory
+from astrbot_plugin_humanoid_companion.web.bridge import CompanionBridge, get_bridge, get_plugin
+from astrbot_plugin_humanoid_companion.web.external import ExternalApi
+from astrbot_plugin_humanoid_companion.web.panel import PanelService
+from astrbot_plugin_humanoid_companion.web.transfer import (
+    EXPORT_SCHEMA,
+    export_bundle,
+    import_bundle,
+    import_file,
+    list_exports,
+    write_export,
+)
+
+UID = "10001"
+UMO = f"aiocqhttp:FriendMessage:{UID}"
+GUMO = "aiocqhttp:GroupMessage:999999"
+
+
+class FakeContext:
+    """记录 register_web_api 调用。"""
+
+    def __init__(self) -> None:
+        self.registered: list[tuple] = []
+
+    def register_web_api(self, route, handler, methods, desc):
+        self.registered.append((route, handler, list(methods), desc))
+
+    def get_registered_star(self, name):
+        return getattr(self, "_meta", None)
+
+
+def _make_plugin(tmp_path):
+    return HumanoidCompanionPlugin(context=None, config=None, data_dir=tmp_path)
+
+
+def _add_memory(plugin, content="阿明喜欢草莓蛋糕", **kw):
+    store = plugin.memory.store
+    mem = Memory(
+        role_id="default",
+        user_id=UID,
+        subject_user_id=UID,
+        kind=kw.get("kind", "preference"),
+        content=content,
+        audience=kw.get("audience", "user"),
+        sensitivity=kw.get("sensitivity", "normal"),
+        cross_scene_safe=kw.get("cross_scene_safe", False),
+        origin_umo=kw.get("origin_umo", UMO),
+        origin_channel=kw.get("origin_channel", "private"),
+        origin_peer_id=kw.get("origin_peer_id", UID),
+        origin_platform="aiocqhttp",
+    )
+    mid = store.insert_memory(mem)
+    store.add_session(mid, "default", mem.origin_umo, channel=mem.origin_channel, peer_id=mem.origin_peer_id)
+    return mid
+
+
+# ---------------------------------------------------------------------- 桥接
+def test_bridge_relation_state_schedule(tmp_path, clock):
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    bridge = plugin.bridge
+    assert isinstance(bridge, CompanionBridge)
+
+    res = bridge.get_relation(UMO)
+    assert res["ok"] is True
+    assert res["user_id"] == UID
+    assert "affinity" in res and "trust" in res
+
+    st = bridge.get_state(UMO)
+    assert st["ok"] is True
+    assert st["state"]["user_id"] == UID
+    assert st["is_group"] is False
+
+    sch = bridge.get_schedule(UMO)
+    assert sch["ok"] is True
+    assert "slots" in sch
+
+    # 群聊没有单一关系对象
+    g = bridge.get_relation(GUMO)
+    assert g["ok"] is False
+
+    methods = bridge.list_methods()
+    assert "get_state" in methods["methods"]
+    assert "add_memory" in methods["methods"]
+
+
+def test_bridge_memories_and_add_memory(tmp_path, clock):
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    bridge = plugin.bridge
+
+    res = bridge.add_memory(UMO, "阿明最喜欢草莓蛋糕", about="user", kind="preference")
+    assert res["ok"] is True
+    assert res["memory_id"]
+
+    hits = bridge.get_memories(UMO, "草莓", top_k=5)
+    assert hits["ok"] is True
+    assert hits["count"] >= 1
+    assert any("草莓" in h["content"] for h in hits["hits"])
+
+    # 空内容
+    bad = bridge.add_memory(UMO, "   ")
+    assert bad["ok"] is False
+
+    # dispatch 分发
+    d = bridge.dispatch("get_relation", umo=UMO)
+    assert d["ok"] is True
+    assert bridge.dispatch("nope")["ok"] is False
+
+
+def test_bridge_proactive_pause_resume_and_event(tmp_path, clock):
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    bridge = plugin.bridge
+
+    res = bridge.proactive_pause(UMO, "测试暂停")
+    assert res["ok"] is True and res["paused"] is True
+    assert plugin.proactive.paused(UMO) is True
+
+    res = bridge.proactive_resume(UMO)
+    assert res["ok"] is True and res["paused"] is False
+    assert plugin.proactive.paused(UMO) is False
+
+    ev = bridge.on_event({"umo": UMO, "text": "外部事件：今天去了公园", "source": "test"})
+    assert ev["ok"] is True and ev["event_id"] > 0
+    ev_bad = bridge.on_event({"umo": UMO})
+    assert ev_bad["ok"] is False
+
+
+def test_bridge_disabled_and_lookup(tmp_path, clock):
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    plugin.config.set("bridge_enabled", False, persist=False)
+    res = plugin.bridge.get_state(UMO)
+    assert res["ok"] is False
+    assert "bridge_enabled" in res["error"]
+
+    # 通过 context.get_registered_star 解析
+    ctx = FakeContext()
+    ctx._meta = types.SimpleNamespace(star_cls=plugin)
+    assert get_plugin(ctx) is plugin
+    assert get_bridge(ctx) is plugin.bridge
+    assert get_plugin(None) is None
+
+
+# ---------------------------------------------------------------------- 面板
+def test_panel_overview_memories_config(tmp_path, clock):
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    _add_memory(plugin)
+    panel = plugin.panel
+    assert isinstance(panel, PanelService)
+
+    ov = panel.overview(UMO)
+    assert ov["ok"] is True
+    assert ov["panel_enabled"] is True
+    assert ov["switches"]["memory_enabled"] is True
+    assert "db" in ov and "memory" in ov
+
+    mems = panel.memories(query="草莓")
+    assert mems["ok"] is True
+    assert mems["count"] >= 1
+    assert any("草莓" in i["content"] for i in mems["items"])
+    assert "core_blocks" in mems and "open_loops" in mems
+
+    sr = panel.memory_search(query="草莓")
+    assert sr["ok"] is True
+
+    cfg = panel.config_view(group="F.")
+    assert cfg["ok"] is True
+    assert cfg["items"]
+    assert all(i["group"].startswith("F.") for i in cfg["items"])
+
+    # 配置更新（带类型转换）+ 未知键忽略
+    res = panel.config_update({"inject_token_budget": "2600", "not_a_key": 1})
+    assert res["ok"] is True
+    assert "inject_token_budget" in res["updated"]
+    assert "not_a_key" in res["ignored"]
+    assert plugin.config.get_int("inject_token_budget") == 2600
+
+    # 敏感键打码
+    plugin.config.set("external_api_token", "supersecrettoken", persist=False)
+    view = panel.config_view(search="external_api_token")
+    tok = [i for i in view["items"] if i["key"] == "external_api_token"][0]
+    assert tok["value"] != "supersecrettoken"
+    assert "***" in tok["value"]
+
+
+def test_panel_proactive_transfer_diagnostics(tmp_path, clock):
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    panel = plugin.panel
+
+    pv = panel.proactive_view(UMO)
+    assert pv["ok"] is True
+    assert "ledger" in pv and "groups" in pv
+
+    pa = panel.proactive_action("pause", umo=UMO, reason="panel")
+    assert pa["ok"] is True
+    assert plugin.proactive.paused(UMO) is True
+    panel.proactive_action("resume", umo=UMO)
+    assert plugin.proactive.paused(UMO) is False
+    assert panel.proactive_action("bogus", umo=UMO)["ok"] is False
+
+    tv = panel.transfer_view()
+    assert tv["ok"] is True
+    assert tv["data_dir"]
+
+    dg = panel.diagnostics()
+    assert dg["ok"] is True
+    names = {c["name"] for c in dg["checks"]}
+    assert {"config", "database", "integrity", "data_dir", "memory", "proactive"} <= names
+    assert all(c["ok"] for c in dg["checks"] if c["name"] in ("database", "data_dir", "integrity"))
+
+
+def test_panel_register_routes(tmp_path, clock):
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    ctx = FakeContext()
+    routes = plugin.panel.register(ctx)
+    assert len(routes) == 9
+    assert all(r.startswith("/astrbot_plugin_humanoid_companion/panel/") for r in routes)
+    assert ("/astrbot_plugin_humanoid_companion/panel/overview", ["GET"]) in [
+        (r[0], r[2]) for r in ctx.registered
+    ]
+    assert ("/astrbot_plugin_humanoid_companion/panel/config/update", ["POST"]) in [
+        (r[0], r[2]) for r in ctx.registered
+    ]
+
+
+# ---------------------------------------------------------------------- 外部 API
+def test_external_api_dispatch_and_auth(tmp_path, clock):
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    ext = plugin.external
+    assert isinstance(ext, ExternalApi)
+
+    # 默认关闭
+    code, payload = ext.dispatch("GET", "/health")
+    assert code == 403 and payload["ok"] is False
+
+    plugin.config.set("external_api_enabled", True, persist=False)
+    plugin.config.set("external_api_token", "tok123", persist=False)
+    code, payload = ext.dispatch("GET", "/health")
+    assert code == 401
+
+    code, payload = ext.dispatch("GET", "/health", token_header="Bearer tok123")
+    assert code == 200 and payload["ok"] is True
+
+    code, payload = ext.dispatch("GET", "/state", {"umo": [UMO]}, token_header="tok123")
+    assert code == 200 and payload["ok"] is True
+
+    code, payload = ext.dispatch(
+        "POST", "/remember", body={"umo": UMO, "content": "阿明喜欢年糕"}, token_header="tok123"
+    )
+    assert code == 200 and payload["ok"] is True
+
+    code, payload = ext.dispatch("GET", "/memories", {"umo": [UMO], "query": ["年糕"]}, token_header="tok123")
+    assert code == 200 and payload["ok"] is True
+
+    code, payload = ext.dispatch("GET", "/nope", token_header="tok123")
+    assert code == 404
+
+    st = ext.status()
+    assert st["enabled"] is True
+    assert st["listening"] is False
+
+
+def test_external_api_http_server(tmp_path, clock):
+    import socket
+
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    plugin.config.set("external_api_enabled", True, persist=False)
+    plugin.config.set("external_api_port", port, persist=False)
+    ext = plugin.external
+    if not ext.start():
+        pytest.skip("无法在本地端口启动 HTTP 服务")
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=3) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        assert data["ok"] is True
+        assert data["plugin"] == "astrbot_plugin_humanoid_companion"
+    finally:
+        ext.stop()
+
+
+# ---------------------------------------------------------------------- 导出导入
+def test_export_import_roundtrip(tmp_path, clock):
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    _add_memory(plugin, "阿明喜欢草莓蛋糕")
+    store = plugin.memory.store
+    store.upsert_core_block("default", label="user", content="阿明是程序员", salience=0.8, pinned=True)
+    store.add_open_loop("default", topic="周末去爬山", kind="topic", audience="user")
+
+    # 脱敏导出：记忆正文为空
+    red = export_bundle(plugin, redact=True)
+    assert red["schema"] == EXPORT_SCHEMA
+    assert red["memories"]
+    assert all(m["content"] == "" and m["redacted"] for m in red["memories"])
+    assert all(b["content"] == "" for b in red["core_blocks"])
+
+    # 完整导出
+    full = export_bundle(plugin, redact=False)
+    assert any("草莓蛋糕" in m["content"] for m in full["memories"])
+    assert any("程序员" in b["content"] for b in full["core_blocks"])
+    assert any("爬山" in o["topic"] for o in full["open_loops"])
+
+    path = write_export(plugin, redact=False)
+    assert path.exists()
+    assert list_exports(plugin)[0]["name"] == path.name
+
+    # 导入到全新插件
+    other = _make_plugin(tmp_path / "other")
+    other.clock = clock
+    res = import_bundle(other, full)
+    assert res["ok"] is True
+    assert res["memories"] >= 1
+    assert res["core_blocks"] >= 1
+    assert res["open_loops"] >= 1
+    assert res["backup"] and os.path.exists(res["backup"])
+    assert other.memory.store.count_memories("default") >= 1
+    assert any("程序员" in (b["content"] or "") for b in other.memory.store.list_core_blocks("default"))
+
+    # 幂等：再导入一次不新增记忆
+    before = other.memory.store.count_memories("default")
+    res2 = import_bundle(other, full)
+    assert res2["ok"] is True
+    assert other.memory.store.count_memories("default") == before
+
+    # dry-run 不写库
+    dry = import_bundle(other, full, dry_run=True)
+    assert dry["ok"] is True and dry["dry_run"] is True
+    assert dry["backup"] == ""
+
+    # 脱敏包导入：记忆全部跳过
+    res3 = import_bundle(other, red)
+    assert res3["ok"] is True
+    assert res3["skipped"] >= 1
+
+    # 文件导入
+    res4 = import_file(other, path, dry_run=True)
+    assert res4["ok"] is True and res4["dry_run"] is True
+    bad = import_file(other, tmp_path / "missing.json")
+    assert bad["ok"] is False
+
+
+# ---------------------------------------------------------------------- 命令集成
+def test_commands_export_import_bridge(tmp_path, clock):
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    _add_memory(plugin, "阿明喜欢草莓蛋糕")
+
+    class Ev:
+        def __init__(self, admin=True):
+            self._admin = admin
+            self.unified_msg_origin = UMO
+            self.message_str = ""
+
+        def get_sender_id(self):
+            return UID
+
+        def get_group_id(self):
+            return ""
+
+        def is_admin(self):
+            return self._admin
+
+        def plain_result(self, text):
+            return text
+
+    ev = Ev(admin=True)
+    loop = asyncio.new_event_loop()
+    try:
+        out = loop.run_until_complete(plugin.commands.handle(ev, "export"))
+        assert "已导出配置与统计：" in out
+        assert "含正文" in out
+
+        out = loop.run_until_complete(plugin.commands.handle(ev, "export --redact"))
+        assert "脱敏" in out
+
+        out = loop.run_until_complete(plugin.commands.handle(ev, "bridge methods"))
+        assert "get_state" in out
+
+        out = loop.run_until_complete(plugin.commands.handle(ev, "bridge state"))
+        assert "【桥接 state】" in out
+
+        out = loop.run_until_complete(plugin.commands.handle(ev, "bridge relation"))
+        assert "【桥接 relation】" in out
+
+        out = loop.run_until_complete(plugin.commands.handle(ev, "memory export"))
+        assert "已导出记忆包" in out
+
+        out = loop.run_until_complete(plugin.commands.handle(ev, "import --dry-run"))
+        assert "用法" in out
+
+        # 用刚导出的文件导入（预演）
+        files = sorted((plugin.data_dir / "exports").glob("export_*.json"))
+        assert files
+        out = loop.run_until_complete(plugin.commands.handle(ev, f"import {files[-1]} --dry-run"))
+        assert "导入（预演）完成" in out
+
+        # 非管理员被拒（群聊 + 非管理员）
+        ev2 = Ev(admin=False)
+        ev2.unified_msg_origin = GUMO
+        ev2.get_group_id = lambda: "999999"
+        assert "没有权限" in loop.run_until_complete(plugin.commands.handle(ev2, "export"))
+        assert "没有权限" in loop.run_until_complete(plugin.commands.handle(ev2, "import x.json"))
+    finally:
+        loop.close()
+
+
+def test_initialize_registers_panel_api(tmp_path, clock):
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    ctx = FakeContext()
+    plugin.context = ctx
+    loop = asyncio.new_event_loop()
+    try:
+        loop.run_until_complete(plugin.initialize())
+        stopped = False
+    finally:
+        loop.close()
+    try:
+        routes = [r[0] for r in ctx.registered]
+        assert "/astrbot_plugin_humanoid_companion/panel/overview" in routes
+        assert plugin.panel is not None
+    finally:
+        loop2 = asyncio.new_event_loop()
+        try:
+            loop2.run_until_complete(plugin.proactive.stop())
+        finally:
+            loop2.close()
+        plugin.external.stop()

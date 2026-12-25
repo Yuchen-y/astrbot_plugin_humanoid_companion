@@ -26,8 +26,10 @@ HELP_TEXT = """【伴侣插件命令】
 /companion persona reload      重新加载配置（管理员）
 /companion import-lili [--dry-run]  迁移 lili_state 配置与状态（管理员）
 /companion self-check          配置/数据库/模型/目录自检
-/companion export              导出配置与统计（管理员）
+/companion export [--redact]   导出配置/记忆/核心记忆/未完成话题（管理员）
+/companion import <文件|JSON> [--dry-run]  导入导出包（管理员；自动先备份）
 /companion backup              备份数据库（管理员）
+/companion bridge <methods|state|relation|memories|pause|resume>  桥接 API 调试（管理员）
 /companion config export|import|reset|preset <名称>（管理员）
 /companion memory search <关键词>  搜索记忆（管理员；群聊不显示正文）
 /companion memory list [N]     最近记忆（管理员）
@@ -38,6 +40,7 @@ HELP_TEXT = """【伴侣插件命令】
 /companion memory import-history [--dry-run]  导入宿主历史会话（管理员）
 /companion memory decay [--dry-run]  记忆衰减与归档（管理员）
 /companion memory backup       备份记忆数据库（管理员）
+/companion memory export [--redact|--full]  导出记忆包（管理员；默认脱敏）
 /companion memory kg [list|add <主语> <关系> <宾语>|clear]  知识图谱（默认关；管理员）
 /companion proactive [status|on|off|trigger|preview|budget|explain]  主动消息（管理员）
 /companion group [status|on|off|list]  群聊主动状态（管理员）
@@ -169,9 +172,13 @@ class CompanionCommands:
             if cmd == "self-check":
                 return self.cmd_self_check(event)
             if cmd == "export":
-                return self.cmd_export(event)
+                return self.cmd_export(event, rest)
+            if cmd == "import":
+                return self.cmd_import(event, rest)
             if cmd == "backup":
                 return self.cmd_backup(event)
+            if cmd == "bridge":
+                return self.cmd_bridge(event, rest)
             if cmd == "config":
                 return self.cmd_config(event, rest)
             if cmd == "memory":
@@ -399,23 +406,83 @@ class CompanionCommands:
         return "\n".join(lines)
 
     # ------------------------------------------------------------------ export / backup
-    def cmd_export(self, event: Any) -> str:
+    def cmd_export(self, event: Any, rest: list[str] | None = None) -> str:
         if not self._is_admin(event):
             return "没有权限：export 需要管理员。"
-        out_dir = self.plugin.data_dir / "exports"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        ts = self.plugin.clock.ts()
-        path = out_dir / f"export_{ts}.json"
-        bundle = {
-            "exported_at": ts,
-            "config": self.config.effective(),
-            "stats": self.db.stats(),
-            "meta": {
-                "lili_migration": self.db.get_meta("lili_migration"),
-            },
-        }
-        path.write_text(json.dumps(bundle, ensure_ascii=False, indent=2), encoding="utf-8")
-        return f"已导出配置与统计：{path}"
+        args = rest or []
+        redact = "--redact" in args or "脱敏" in args
+        from .web.transfer import write_export
+
+        path = write_export(self.plugin, redact=redact)
+        return f"已导出配置与统计：{path}（{'脱敏' if redact else '含正文'}）"
+
+    def cmd_import(self, event: Any, rest: list[str]) -> str:
+        if not self._is_admin(event):
+            return "没有权限：import 需要管理员。"
+        dry = "--dry-run" in rest or "预演" in rest
+        parts = [a for a in rest if a not in ("--dry-run", "预演")]
+        if not parts:
+            return "用法：/companion import <导出文件路径或JSON> [--dry-run]"
+        raw = " ".join(parts).strip()
+        from .web.transfer import import_bundle, import_file
+
+        p = Path(raw)
+        if p.is_file():
+            res = import_file(self.plugin, p, dry_run=dry)
+        else:
+            try:
+                data = json.loads(raw)
+            except Exception as exc:
+                return f"JSON 解析失败：{exc}（也可以传文件路径）"
+            res = import_bundle(self.plugin, data, dry_run=dry)
+        if not res.get("ok"):
+            return "导入失败：" + "；".join(res.get("errors") or ["未知错误"])
+        lines = [
+            f"导入{'（预演）' if dry else ''}完成：配置 {res.get('config', 0)} 项，"
+            f"记忆 {res.get('memories', 0)} 条，核心记忆 {res.get('core_blocks', 0)} 块，"
+            f"未完成话题 {res.get('open_loops', 0)} 条，跳过 {res.get('skipped', 0)} 条"
+        ]
+        if res.get("backup"):
+            lines.append(f"导入前备份：{res['backup']}")
+        for err in (res.get("errors") or [])[:5]:
+            lines.append(f"错误：{err}")
+        return "\n".join(lines)
+
+    def cmd_bridge(self, event: Any, rest: list[str]) -> str:
+        bridge = getattr(self.plugin, "bridge", None)
+        if bridge is None:
+            return "桥接不可用（插件未就绪）。"
+        if not self.config.get_bool("bridge_enabled", True):
+            return "桥接已关闭（bridge_enabled=false）。"
+        sub = (rest[0].lower() if rest else "methods")
+        umo = _umo(event)
+        if sub in ("methods", "方法"):
+            res = bridge.list_methods()
+            return "桥接方法：" + "、".join(res.get("methods") or [])
+        if sub == "state":
+            target = rest[1] if len(rest) > 1 else umo
+            res = bridge.get_state(target)
+            return "【桥接 state】\n" + json.dumps(res, ensure_ascii=False, indent=2)[:1500]
+        if sub == "relation":
+            target = rest[1] if len(rest) > 1 else umo
+            res = bridge.get_relation(target)
+            return "【桥接 relation】\n" + json.dumps(res, ensure_ascii=False, indent=2)[:1500]
+        if sub == "memories":
+            target = rest[1] if len(rest) > 1 else umo
+            query = " ".join(rest[2:]) if len(rest) > 2 else ""
+            res = bridge.get_memories(target, query, 5)
+            return "【桥接 memories】\n" + json.dumps(res, ensure_ascii=False, indent=2)[:1500]
+        if sub == "pause":
+            if not self._is_admin(event):
+                return "没有权限：bridge pause 需要管理员。"
+            target = rest[1] if len(rest) > 1 else umo
+            return json.dumps(bridge.proactive_pause(target, "command"), ensure_ascii=False)
+        if sub == "resume":
+            if not self._is_admin(event):
+                return "没有权限：bridge resume 需要管理员。"
+            target = rest[1] if len(rest) > 1 else umo
+            return json.dumps(bridge.proactive_resume(target), ensure_ascii=False)
+        return "用法：/companion bridge methods|state|relation|memories|pause|resume [umo]"
 
     def cmd_backup(self, event: Any) -> str:
         if not self._is_admin(event):
@@ -675,8 +742,19 @@ class CompanionCommands:
                 lines.append("暂无注入记录。")
             return "\n".join(lines)
 
+        if sub in ("export", "导出"):
+            if not self._is_admin(event):
+                return "没有权限：memory export 需要管理员。"
+            from .web.transfer import write_export
+
+            redact = "--full" not in args and "--redact" not in args
+            if "--full" in args:
+                redact = False
+            path = write_export(self.plugin, redact=redact)
+            return f"已导出记忆包：{path}（{'脱敏' if redact else '含正文'}）"
+
         return (
-            "用法：/companion memory <stats|search|list|explain|core|forget|import-history|decay|backup|why>\n"
+            "用法：/companion memory <stats|search|list|explain|core|forget|import-history|decay|backup|export|why>\n"
             "示例：/companion memory search 生日；/companion memory list 20"
         )
 

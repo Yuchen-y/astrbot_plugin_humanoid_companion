@@ -3,6 +3,30 @@
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的预发布节奏：
 M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`。
 
+## 1.0.0-beta.4 — M4：Web 面板、桥接 API 与导出导入（2026-12-25）
+
+### 新增
+
+- **Web 面板**（`views/panel/index.html` + `web/panel.py`）：`metadata.yaml` 新增 `views:` 声明（`name: panel`、`target: plugin_page`）；`PanelService` 通过 `context.register_web_api` 注册 9 条路由（概览 / 记忆 / 记忆检索 / 主动消息 / 主动消息操作 / 配置 / 配置更新 / 迁移与备份 / 自检）；单文件原生 JS 页面，六个标签页；配置页按分组展示、敏感键打码、保存时类型转换；`panel_enabled=false` 时仍注册 API 但页面只显示关闭提示。
+- **插件间桥接 API**（`web/bridge.py`，`bridge_enabled=true` 默认开）：`plugin.bridge` 提供 `get_state / get_relation / get_schedule / get_memories / add_memory / proactive_pause / proactive_resume / on_event / dispatch / list_methods`；全部返回纯 JSON dict、不抛异常；`get_plugin(context)` / `get_bridge(context)` 通过 `context.get_registered_star(...)` 解析实例。
+- **外部 HTTP API**（`web/external.py`，`external_api_enabled=false` 默认关）：`ExternalApi.dispatch`（`/health`、`/state`、`/relation`、`/schedule`、`/memories`、`/remember`、`/proactive/pause|resume`，Bearer token 校验）；`external_api_port>0` 时后台 `ThreadingHTTPServer` 监听（默认 `127.0.0.1`）。
+- **导出 / 导入**（`web/transfer.py`）：`export_bundle`（`schema=humanoid_companion.export.v1`，配置 + 记忆 + 核心记忆 + 未完成话题 + 统计 + 元数据，`redact` 脱敏）、`write_export`、`import_bundle`（导入前自动备份、配置/核心记忆/未完成话题/记忆顺序恢复、指纹幂等、脱敏条目跳过、`dry_run`）、`import_file`、`list_exports`。
+- **命令**：`/companion export [--redact]`、`/companion import <文件|JSON> [--dry-run]`、`/companion bridge [methods|state|relation|memories|pause|resume]`、`/companion memory export [--redact|--full]`（均需管理员；群聊不打印正文）。
+- **生命周期**：`main.py` 新增 `initialize()`（启动主动消息心跳 → 注册面板 API → 启动外部 API）与 `terminate()` 停止外部 API；`_build` 创建 `bridge/panel/external`；新增 `role_id()` 辅助。
+- **文档与测试**：新增 `docs/M4_PANEL_BRIDGE.md`；README 增补「面板、桥接与导出导入（M4）」章节；`tests/test_panel_bridge.py`（12 例）；全套 **224 passed**。
+
+### 修复
+
+- `web/bridge.py` `get_relation` 在关系尚未创建时按默认值创建（原先返回「没有找到关系记录」）。
+- `web/bridge.py` / `web/panel.py` 记忆检索改走 `MemoryService.search`（异步）并提供 `run_sync` 同步桥（原先同步调用协程导致检索结果为空）。
+- `web/panel.py` `proactive_view` 的 `umo` 改为可位置传参。
+
+### 说明 / 已知限制
+
+- 面板页面为单文件原生 JS，无构建步骤；外部 HTTP API 无 TLS/限流，默认只监听回环地址。
+- 导入仅恢复配置/记忆/核心记忆/未完成话题，不恢复关系数值、日程、账本等运行时状态。
+- 未做真机 24h 观察（当前环境无真实 QQ/LLM 凭据）；面板与桥接在本地测试与 AstrBot 配置对象上验证。
+
 ## 1.0.0-beta.3 — M3：主动消息与群聊（2026-12-25）
 
 ### 新增

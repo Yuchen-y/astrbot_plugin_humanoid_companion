@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>拟人陪伴面板</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#262b36; --fg:#e6e9ef; --muted:#98a2b3; --accent:#5b8cff; --ok:#3fb950; --warn:#d29922; --err:#f85149; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg:#f6f7f9; --panel:#ffffff; --line:#e3e6ec; --fg:#1b1f24; --muted:#5b6472; --accent:#2563eb; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; }
+  header { display:flex; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px solid var(--line); background:var(--panel); position:sticky; top:0; z-index:5; }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  header .ver { color:var(--muted); font-size:12px; }
+  nav { display:flex; gap:6px; padding:10px 18px 0; flex-wrap:wrap; }
+  nav button { border:1px solid var(--line); background:var(--panel); color:var(--fg); padding:6px 12px; border-radius:8px; cursor:pointer; }
+  nav button.active { border-color:var(--accent); color:var(--accent); }
+  main { padding:16px 18px 40px; max-width:1200px; }
+  section { display:none; }
+  section.active { display:block; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:14px; }
+  .card h2 { font-size:14px; margin:0 0 10px; font-weight:600; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:10px; }
+  .kv { border:1px solid var(--line); border-radius:10px; padding:10px; }
+  .kv .k { color:var(--muted); font-size:12px; }
+  .kv .v { font-size:18px; font-weight:600; margin-top:2px; word-break:break-all; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; word-break:break-word; }
+  th { color:var(--muted); font-weight:500; }
+  input, select, textarea { background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px 8px; font:inherit; }
+  button.primary { background:var(--accent); border:none; color:#fff; padding:7px 14px; border-radius:8px; cursor:pointer; }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--fg); padding:6px 10px; border-radius:8px; cursor:pointer; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+  .badge { display:inline-block; padding:1px 7px; border-radius:999px; font-size:12px; border:1px solid var(--line); }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .err { color:var(--err); }
+  .muted { color:var(--muted); }
+  .toast { position:fixed; right:16px; bottom:16px; background:var(--panel); border:1px solid var(--line); padding:10px 14px; border-radius:10px; opacity:0; transition:opacity .2s; pointer-events:none; }
+  .toast.show { opacity:1; }
+  .cfg-item { display:grid; grid-template-columns:minmax(180px,1.2fr) minmax(120px,1fr) auto; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); }
+  .cfg-item .meta { color:var(--muted); font-size:12px; }
+  pre { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; overflow:auto; max-height:300px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>拟人陪伴面板</h1>
+  <span class="ver" id="ver"></span>
+  <span style="flex:1"></span>
+  <button class="ghost" id="refresh">刷新</button>
+</header>
+<nav id="tabs">
+  <button data-tab="overview" class="active">概览</button>
+  <button data-tab="memories">记忆</button>
+  <button data-tab="proactive">主动消息</button>
+  <button data-tab="config">配置</button>
+  <button data-tab="transfer">迁移与备份</button>
+  <button data-tab="diagnostics">自检</button>
+</nav>
+<main>
+  <section id="tab-overview" class="active"><div class="card"><h2>概览</h2><div id="overview-body" class="muted">加载中…</div></div></section>
+  <section id="tab-memories">
+    <div class="card">
+      <h2>记忆</h2>
+      <div class="row">
+        <input id="mem-query" placeholder="搜索记忆（关键字）" style="min-width:220px" />
+        <input id="mem-limit" type="number" value="20" min="1" max="200" style="width:80px" />
+        <button class="primary" id="mem-load">查询</button>
+      </div>
+      <div id="mem-body" class="muted">加载中…</div>
+    </div>
+    <div class="card"><h2>核心记忆</h2><div id="core-body" class="muted"></div></div>
+    <div class="card"><h2>未完成话题</h2><div id="loop-body" class="muted"></div></div>
+    <div class="card"><h2>人物</h2><div id="people-body" class="muted"></div></div>
+  </section>
+  <section id="tab-proactive">
+    <div class="card">
+      <h2>主动消息</h2>
+      <div class="row">
+        <input id="pro-umo" placeholder="会话 umo（可选）" style="min-width:260px" />
+        <button class="primary" id="pro-load">刷新</button>
+        <button class="ghost" id="pro-pause">全部暂停</button>
+        <button class="ghost" id="pro-resume">全部恢复</button>
+      </div>
+      <div id="pro-body" class="muted">加载中…</div>
+    </div>
+  </section>
+  <section id="tab-config">
+    <div class="card">
+      <h2>配置</h2>
+      <div class="row">
+        <select id="cfg-group"><option value="">全部分组</option></select>
+        <input id="cfg-search" placeholder="搜索键名" style="min-width:200px" />
+        <button class="primary" id="cfg-load">查询</button>
+        <button class="primary" id="cfg-save">保存修改</button>
+      </div>
+      <div id="cfg-issues" class="muted"></div>
+      <div id="cfg-body" class="muted">加载中…</div>
+    </div>
+  </section>
+  <section id="tab-transfer">
+    <div class="card"><h2>导出与备份</h2><div id="transfer-body" class="muted">加载中…</div></div>
+  </section>
+  <section id="tab-diagnostics">
+    <div class="card"><h2>自检</h2><div id="diag-body" class="muted">加载中…</div></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+(function () {
+  const bridge = window.AstrBotPluginPage || window.AstrBotPluginView || null;
+  const $ = (id) => document.getElementById(id);
+  const state = { cfgItems: [], cfgDirty: {} };
+
+  function toast(msg, isErr) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.className = "toast show" + (isErr ? " err" : "");
+    setTimeout(() => { el.className = "toast"; }, 2600);
+  }
+  function esc(v) {
+    return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  async function apiGet(path, params) {
+    if (!bridge) throw new Error("未在 AstrBot 面板中打开");
+    return await bridge.apiGet(path, params || {});
+  }
+  async function apiPost(path, body) {
+    if (!bridge) throw new Error("未在 AstrBot 面板中打开");
+    return await bridge.apiPost(path, body || {});
+  }
+  function table(headers, rows) {
+    if (!rows || !rows.length) return '<div class="muted">暂无数据</div>';
+    return "<table><thead><tr>" + headers.map((h) => "<th>" + esc(h) + "</th>").join("") + "</tr></thead><tbody>" +
+      rows.map((r) => "<tr>" + r.map((c) => "<td>" + c + "</td>").join("") + "</tr>").join("") + "</tbody></table>";
+  }
+
+  // tabs
+  $("tabs").addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-tab]");
+    if (!btn) return;
+    document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b === btn));
+    document.querySelectorAll("main section").forEach((s) => s.classList.toggle("active", s.id === "tab-" + btn.dataset.tab));
+    loadTab(btn.dataset.tab);
+  });
+
+  function loadTab(name) {
+    if (name === "overview") loadOverview();
+    else if (name === "memories") loadMemories();
+    else if (name === "proactive") loadProactive();
+    else if (name === "config") loadConfig();
+    else if (name === "transfer") loadTransfer();
+    else if (name === "diagnostics") loadDiagnostics();
+  }
+
+  async function loadOverview() {
+    const box = $("overview-body");
+    try {
+      const d = await apiGet("/panel/overview");
+      $("ver").textContent = d.version ? "v" + d.version : "";
+      if (d.panel_enabled === false) { box.innerHTML = '<div class="warn">面板已在配置中关闭（panel_enabled=false），API 仍可用。</div>'; return; }
+      const sw = d.switches || {};
+      const rels = (d.relations || []).map((r) => [
+        esc(r.user_id), esc(r.affinity), esc(r.trust), esc(r.intimacy), esc(r.mood), esc(r.energy), esc(r.social_energy), esc(r.relation_stage)
+      ]);
+      const mem = d.memory || {};
+      box.innerHTML =
+        '<div class="grid">' +
+        '<div class="kv"><div class="k">角色</div><div class="v">' + esc(d.role_id) + "</div></div>" +
+        '<div class="kv"><div class="k">记忆条数</div><div class="v">' + esc((mem.store || {}).memories_active ?? "-") + "</div></div>" +
+        '<div class="kv"><div class="k">主动消息</div><div class="v">' + (sw.proactive_enabled ? "开" : "关") + "</div></div>" +
+        '<div class="kv"><div class="k">群聊主动</div><div class="v">' + (sw.group_proactive_enabled ? "开" : "关") + "</div></div>" +
+        '<div class="kv"><div class="k">跨群记忆</div><div class="v">' + (sw.memory_cross_group_enabled ? "开" : "关") + "</div></div>" +
+        '<div class="kv"><div class="k">群私互通</div><div class="v">' + (sw.memory_cross_private_group_enabled ? "开" : "关") + "</div></div>" +
+        '<div class="kv"><div class="k">显式披露</div><div class="v">' + (sw.private_disclosure_enabled ? "开" : "关") + "</div></div>" +
+        '<div class="kv"><div class="k">桥接</div><div class="v">' + (sw.bridge_enabled ? "开" : "关") + "</div></div>" +
+        "</div><h2 style='margin-top:16px'>关系</h2>" +
+        table(["用户", "好感", "信任", "亲密", "心情", "精力", "社交", "阶段"], rels);
+    } catch (e) {
+      box.innerHTML = '<div class="err">加载失败：' + esc(e.message || e) + "</div>";
+    }
+  }
+
+  async function loadMemories() {
+    const box = $("mem-body");
+    try {
+      const q = $("mem-query").value.trim();
+      const limit = parseInt($("mem-limit").value || "20", 10);
+      const d = await apiGet("/panel/memories", { query: q, limit: limit });
+      if (d.error) { box.innerHTML = '<div class="err">' + esc(d.error) + "</div>"; return; }
+      const rows = (d.items || []).map((m) => [
+        esc(m.id), esc(m.content), esc(m.kind), esc(m.audience), esc(m.sensitivity),
+        esc(m.cross_scene_safe ? "是" : "否"), esc(m.origin_channel), esc(m.merged_count), esc(m.recall_count)
+      ]);
+      box.innerHTML = '<div class="muted">共 ' + esc(d.count) + " 条</div>" +
+        table(["ID", "内容", "类型", "受众", "敏感度", "跨场景安全", "来源", "合并", "召回"], rows);
+      $("core-body").innerHTML = table(["ID", "标签", "内容", "用户", "显著度", "置顶"],
+        (d.core_blocks || []).map((b) => [esc(b.id), esc(b.label), esc(b.content), esc(b.user_id), esc(b.salience), b.pinned ? "是" : "否"]));
+      $("loop-body").innerHTML = table(["ID", "话题", "类型", "到期", "状态"],
+        (d.open_loops || []).map((o) => [esc(o.id), esc(o.topic), esc(o.kind), o.due_at ? new Date(o.due_at * 1000).toLocaleString() : "", esc(o.status)]));
+      $("people-body").innerHTML = table(["用户", "昵称", "简介", "置信度", "证据数"],
+        (d.people || []).map((p) => [esc(p.user_id), esc(p.nickname), esc(p.summary), esc(p.confidence), esc(p.evidence_count)]));
+    } catch (e) {
+      box.innerHTML = '<div class="err">加载失败：' + esc(e.message || e) + "</div>";
+    }
+  }
+
+  async function loadProactive() {
+    const box = $("pro-body");
+    try {
+      const umo = $("pro-umo").value.trim();
+      const d = await apiGet("/panel/proactive", { umo: umo, limit: 30 });
+      if (d.error) { box.innerHTML = '<div class="err">' + esc(d.error) + "</div>"; return; }
+      const rows = (d.ledger || []).map((r) => [
+        esc(r.id), esc(r.umo), esc(r.kind), esc(r.intent), esc(r.state), esc(r.text),
+        r.sent_at ? new Date(r.sent_at * 1000).toLocaleString() : "", esc(r.error || "")
+      ]);
+      const groups = (d.groups || []).map((g) => [
+        esc(g.umo), g.last_message_at ? new Date(g.last_message_at * 1000).toLocaleString() : "",
+        g.last_bot_at ? new Date(g.last_bot_at * 1000).toLocaleString() : "", esc(g.ignored_streak)
+      ]);
+      box.innerHTML =
+        '<div class="row"><span class="badge">总开关：' + (d.enabled ? "开" : "关") + '</span>' +
+        '<span class="badge">全局暂停：' + (d.paused_all ? "是" : "否") + "</span>" +
+        (umo ? '<span class="badge">该会话暂停：' + (d.paused ? "是" : "否") + "</span>" : "") +
+        "</div>" +
+        "<h2>投递账本</h2>" + table(["ID", "会话", "类型", "意图", "状态", "内容", "发送时间", "错误"], rows) +
+        "<h2 style='margin-top:14px'>群状态</h2>" + table(["群", "最近消息", "最近机器人", "被忽略次数"], groups);
+    } catch (e) {
+      box.innerHTML = '<div class="err">加载失败：' + esc(e.message || e) + "</div>";
+    }
+  }
+
+  function cfgInput(item) {
+    const key = item.key;
+    const val = item.value;
+    const cls = "cfg-" + key;
+    if (item.enum) {
+      return '<select class="' + cls + '" data-key="' + esc(key) + '">' +
+        item.enum.map((o) => '<option value="' + esc(o) + '"' + (String(o) === String(val) ? " selected" : "") + ">" + esc(o) + "</option>").join("") +
+        "</select>";
+    }
+    if (item.type === "bool") {
+      return '<select class="' + cls + '" data-key="' + esc(key) + '">' +
+        '<option value="true"' + (val ? " selected" : "") + ">true</option>" +
+        '<option value="false"' + (!val ? " selected" : "") + ">false</option></select>";
+    }
+    if (item.type === "list" || item.type === "object" || item.type === "dict") {
+      return '<input class="' + cls + '" data-key="' + esc(key) + '" value="' + esc(JSON.stringify(val)) + '" />';
+    }
+    return '<input class="' + cls + '" data-key="' + esc(key) + '" value="' + esc(val == null ? "" : val) + '" />';
+  }
+
+  async function loadConfig() {
+    const box = $("cfg-body");
+    try {
+      const d = await apiGet("/panel/config", { group: $("cfg-group").value, search: $("cfg-search").value.trim() });
+      if (d.error) { box.innerHTML = '<div class="err">' + esc(d.error) + "</div>"; return; }
+      const sel = $("cfg-group");
+      if (sel.options.length <= 1) {
+        (d.groups || []).forEach((g) => {
+          const opt = document.createElement("option");
+          opt.value = g.name; opt.textContent = g.name + " (" + g.count + ")";
+          sel.appendChild(opt);
+        });
+      }
+      state.cfgItems = d.items || [];
+      state.cfgDirty = {};
+      $("cfg-issues").innerHTML = (d.issues || []).length
+        ? '<div class="warn">配置校验：' + d.issues.map((i) => esc(i.key + "：" + i.message)).join("；") + "</div>" : "";
+      box.innerHTML = state.cfgItems.map((it) =>
+        '<div class="cfg-item"><div><div>' + esc(it.key) + '</div><div class="meta">' + esc(it.group) + " · " + esc(it.type) +
+        (it.range ? " · 范围 " + esc(JSON.stringify(it.range)) : "") + (it.explicit ? " · 已显式设置" : "") + "</div></div>" +
+        '<div>' + cfgInput(it) + '</div><div class="meta">默认：' + esc(JSON.stringify(it["default"])) + "</div></div>"
+      ).join("") || '<div class="muted">没有匹配的配置项</div>';
+      box.querySelectorAll("input,select").forEach((el) => {
+        el.addEventListener("change", () => { state.cfgDirty[el.dataset.key] = el.value; });
+      });
+    } catch (e) {
+      box.innerHTML = '<div class="err">加载失败：' + esc(e.message || e) + "</div>";
+    }
+  }
+
+  async function saveConfig() {
+    const values = {};
+    Object.keys(state.cfgDirty).forEach((k) => {
+      const item = state.cfgItems.find((x) => x.key === k);
+      let v = state.cfgDirty[k];
+      if (item && item.type === "bool") v = String(v) === "true";
+      else if (item && (item.type === "list" || item.type === "object" || item.type === "dict")) {
+        try { v = JSON.parse(v); } catch (e) { /* 保持字符串由后端解析 */ }
+      }
+      values[k] = v;
+    });
+    if (!Object.keys(values).length) { toast("没有修改"); return; }
+    try {
+      const res = await apiPost("/panel/config/update", { values: values });
+      if (res.ok) {
+        toast("已保存 " + (res.updated || []).length + " 项");
+        state.cfgDirty = {};
+        loadConfig();
+      } else {
+        toast(res.error || "保存失败", true);
+      }
+    } catch (e) {
+      toast("保存失败：" + (e.message || e), true);
+    }
+  }
+
+  async function loadTransfer() {
+    const box = $("transfer-body");
+    try {
+      const d = await apiGet("/panel/transfer");
+      const exp = (d.exports || []).map((f) => [esc(f.name), esc(f.size), new Date(f.mtime * 1000).toLocaleString()]);
+      const bak = (d.backups || []).map((f) => [esc(f.name), esc(f.size), new Date(f.mtime * 1000).toLocaleString()]);
+      box.innerHTML =
+        '<div class="muted">数据目录：' + esc(d.data_dir) + " · schema_version=" + esc(d.schema_version ?? "-") + "</div>" +
+        "<h2>导出文件</h2>" + table(["文件", "字节", "时间"], exp) +
+        "<h2 style='margin-top:14px'>备份文件</h2>" + table(["文件", "字节", "时间"], bak);
+    } catch (e) {
+      box.innerHTML = '<div class="err">加载失败：' + esc(e.message || e) + "</div>";
+    }
+  }
+
+  async function loadDiagnostics() {
+    const box = $("diag-body");
+    try {
+      const d = await apiGet("/panel/diagnostics");
+      box.innerHTML = table(["检查项", "结果", "详情"],
+        (d.checks || []).map((c) => [esc(c.name), c.ok ? '<span class="ok">通过</span>' : '<span class="err">失败</span>', esc(c.detail)]));
+    } catch (e) {
+      box.innerHTML = '<div class="err">加载失败：' + esc(e.message || e) + "</div>";
+    }
+  }
+
+  $("refresh").addEventListener("click", () => {
+    const active = document.querySelector("#tabs button.active");
+    loadTab(active ? active.dataset.tab : "overview");
+  });
+  $("mem-load").addEventListener("click", loadMemories);
+  $("pro-load").addEventListener("click", loadProactive);
+  $("cfg-load").addEventListener("click", loadConfig);
+  $("cfg-save").addEventListener("click", saveConfig);
+  $("pro-pause").addEventListener("click", async () => {
+    try { await apiPost("/panel/proactive/action", { action: "pause", umo: $("pro-umo").value.trim() }); toast("已暂停"); loadProactive(); }
+    catch (e) { toast("失败：" + (e.message || e), true); }
+  });
+  $("pro-resume").addEventListener("click", async () => {
+    try { await apiPost("/panel/proactive/action", { action: "resume", umo: $("pro-umo").value.trim() }); toast("已恢复"); loadProactive(); }
+    catch (e) { toast("失败：" + (e.message || e), true); }
+  });
+
+  if (!bridge) {
+    $("overview-body").innerHTML = '<div class="warn">请从 AstrBot 面板的插件页面打开本页面（未检测到 AstrBotPluginPage 桥接）。</div>';
+  } else {
+    loadOverview();
+  }
+})();
+</script>
+</body>
+</html>

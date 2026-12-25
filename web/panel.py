@@ -1,0 +1,759 @@
+"""Web 面板服务（M4，DESIGN §9.3）。
+
+- 所有 `*_view` / `*_data` 方法是纯数据快照（可直接单测，不依赖 HTTP）。
+- `register(context)` 通过 `context.register_web_api(route, handler, methods, desc)` 注册
+  `/astrbot_plugin_humanoid_companion/panel/...` 路由；页面在 `views/panel/index.html`。
+- 未启用面板（`panel_enabled=false`）时仍注册 API（返回 `panel_enabled: false`），页面只显示提示。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger("astrbot_plugin_humanoid_companion")
+
+PLUGIN_NAME = "astrbot_plugin_humanoid_companion"
+
+# 配置里这些片段视为敏感，读接口一律打码
+_SECRET_PARTS = ("token", "secret", "password", "api_key", "cookie")
+
+_VERSION = "1.0.0-beta.4"
+
+
+def _known_keys() -> set[str]:
+    try:
+        from ..core.defaults import TYPES  # type: ignore
+
+        return set(TYPES)
+    except Exception:
+        try:
+            from core.defaults import TYPES  # type: ignore
+
+            return set(TYPES)
+        except Exception:
+            return set()
+
+
+def _is_secret_key(key: str) -> bool:
+    k = str(key or "").lower()
+    return any(part in k for part in _SECRET_PARTS)
+
+
+def _mask(value: Any) -> Any:
+    if isinstance(value, str):
+        if not value:
+            return ""
+        return "***" if len(value) <= 6 else f"{value[:2]}***{value[-2:]}"
+    return "***"
+
+
+def _coerce(key: str, value: Any, typ: str) -> Any:
+    """按 TYPES 声明的类型把前端传来的值转换好。"""
+    try:
+        from ..core.defaults import TYPES  # type: ignore
+
+        typ = TYPES.get(key, typ)
+    except Exception:
+        pass
+    if typ == "bool":
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return bool(value)
+        s = str(value).strip().lower()
+        if s in ("1", "true", "yes", "on", "是", "开"):
+            return True
+        if s in ("0", "false", "no", "off", "否", "关", ""):
+            return False
+        return bool(value)
+    if typ == "int":
+        if isinstance(value, bool):
+            return int(value)
+        try:
+            return int(float(value))
+        except (TypeError, ValueError):
+            return 0
+    if typ == "float":
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return 0.0
+    if typ == "list":
+        if isinstance(value, list):
+            return value
+        if isinstance(value, tuple):
+            return list(value)
+        if isinstance(value, str):
+            s = value.strip()
+            if not s:
+                return []
+            if s.startswith("["):
+                try:
+                    parsed = json.loads(s)
+                    if isinstance(parsed, list):
+                        return parsed
+                except Exception:
+                    pass
+            return [x.strip() for x in s.replace("，", ",").split(",") if x.strip()]
+        return []
+    if typ in ("object", "dict"):
+        if isinstance(value, dict):
+            return value
+        if isinstance(value, str):
+            try:
+                parsed = json.loads(value)
+                if isinstance(parsed, dict):
+                    return parsed
+            except Exception:
+                pass
+        return {}
+    return "" if value is None else str(value)
+
+
+class PanelService:
+    """面板数据与 API 注册。"""
+
+    def __init__(self, plugin: Any):
+        self.plugin = plugin
+
+    # ── 基础 ──────────────────────────────────────────────────
+    @property
+    def config(self) -> Any:
+        return getattr(self.plugin, "config", None)
+
+    @property
+    def db(self) -> Any:
+        return getattr(self.plugin, "db", None)
+
+    @property
+    def clock(self) -> Any:
+        return getattr(self.plugin, "clock", None)
+
+    def now(self) -> int:
+        clock = self.clock
+        if clock is not None:
+            try:
+                return int(clock.ts())
+            except Exception:
+                pass
+        return int(time.time())
+
+    def enabled(self) -> bool:
+        cfg = self.config
+        if cfg is None:
+            return True
+        try:
+            return bool(cfg.get_bool("panel_enabled", True))
+        except Exception:
+            return True
+
+    def prefix(self) -> str:
+        cfg = self.config
+        raw = "/astrbot_plugin_humanoid_companion"
+        if cfg is not None:
+            try:
+                raw = str(cfg.get_str("panel_route_prefix") or raw)
+            except Exception:
+                pass
+        raw = raw.strip() or "/astrbot_plugin_humanoid_companion"
+        if not raw.startswith("/"):
+            raw = "/" + raw
+        return raw.rstrip("/")
+
+    def role_id(self) -> str:
+        try:
+            return str(self.plugin.role_id() or "default")
+        except Exception:
+            return "default"
+
+    # ── 概览 ──────────────────────────────────────────────────
+    def overview(self, umo: str = "") -> dict[str, Any]:
+        role_id = self.role_id()
+        now = self.now()
+        out: dict[str, Any] = {
+            "ok": True,
+            "plugin": PLUGIN_NAME,
+            "version": _VERSION,
+            "panel_enabled": self.enabled(),
+            "role_id": role_id,
+            "now": now,
+            "umo": umo,
+        }
+        cfg = self.config
+        if cfg is not None:
+            try:
+                out["config_count"] = len(_known_keys())
+                out["switches"] = {
+                    "memory_enabled": bool(cfg.get_bool("memory_enabled", True)),
+                    "memory_cross_group_enabled": bool(cfg.get_bool("memory_cross_group_enabled", True)),
+                    "memory_cross_private_group_enabled": bool(cfg.get_bool("memory_cross_private_group_enabled", True)),
+                    "private_disclosure_enabled": bool(cfg.get_bool("private_disclosure_enabled", True)),
+                    "proactive_enabled": bool(cfg.get_bool("proactive_enabled", True)),
+                    "group_proactive_enabled": bool(cfg.get_bool("group_proactive_enabled", False)),
+                    "bridge_enabled": bool(cfg.get_bool("bridge_enabled", True)),
+                }
+            except Exception:
+                pass
+        db = self.db
+        if db is not None:
+            try:
+                out["db"] = db.stats()
+            except Exception as exc:
+                out["db_error"] = str(exc)
+            try:
+                rels = db.list_relations(role_id)
+                out["relations"] = [
+                    {
+                        "user_id": r.user_id,
+                        "affinity": r.affinity,
+                        "trust": r.trust,
+                        "intimacy": r.intimacy,
+                        "mood": r.mood,
+                        "energy": r.energy,
+                        "social_energy": r.social_energy,
+                        "relation_stage": r.relation_stage,
+                        "last_talk_at": r.last_talk_at,
+                    }
+                    for r in (rels or [])[:50]
+                ]
+            except Exception as exc:
+                out["relations_error"] = str(exc)
+        memory = getattr(self.plugin, "memory", None)
+        if memory is not None:
+            try:
+                out["memory"] = memory.stats(role_id)
+            except Exception as exc:
+                out["memory_error"] = str(exc)
+        schedule = getattr(self.plugin, "schedule", None)
+        if schedule is not None:
+            try:
+                cur = schedule.current(role_id, now)
+                nxt = schedule.next(role_id, now)
+                out["schedule"] = {
+                    "current": getattr(cur, "activity", "") if cur is not None else "",
+                    "next": getattr(nxt, "activity", "") if nxt is not None else "",
+                    "sleeping": bool(schedule.is_sleeping(role_id, now)),
+                }
+            except Exception as exc:
+                out["schedule_error"] = str(exc)
+        proactive = getattr(self.plugin, "proactive", None)
+        if proactive is not None:
+            try:
+                out["proactive"] = {
+                    "enabled": bool(proactive.enabled()),
+                    "paused_all": bool(proactive.paused("")),
+                    "status": proactive.status(umo) if umo else "",
+                    "targets": len(proactive.targets() or {}),
+                }
+            except Exception as exc:
+                out["proactive_error"] = str(exc)
+        return out
+
+    # ── 记忆 ──────────────────────────────────────────────────
+    def memories(self, *, query: str = "", limit: int = 20, role_id: str = "") -> dict[str, Any]:
+        role_id = role_id or self.role_id()
+        out: dict[str, Any] = {"ok": True, "role_id": role_id, "query": query, "items": [], "count": 0}
+        memory = getattr(self.plugin, "memory", None)
+        store = getattr(memory, "store", None) if memory is not None else None
+        if store is None:
+            out["error"] = "记忆系统未就绪"
+            return out
+        try:
+            rows = store.list_memories(role_id, limit=max(1, int(limit or 20)))
+        except Exception as exc:
+            out["error"] = f"读取记忆失败：{exc}"
+            return out
+        items = []
+        q = str(query or "").strip().lower()
+        for m in rows:
+            content = str(m.content or "")
+            if q and q not in content.lower() and q not in str(m.summary or "").lower():
+                continue
+            items.append(
+                {
+                    "id": m.id,
+                    "content": content,
+                    "summary": m.summary or "",
+                    "kind": m.kind,
+                    "audience": m.audience,
+                    "sensitivity": m.sensitivity,
+                    "cross_scene_safe": bool(m.cross_scene_safe),
+                    "subject_user_id": m.subject_user_id or "",
+                    "importance": m.importance,
+                    "confidence": m.confidence,
+                    "durability": m.durability,
+                    "salience": m.salience,
+                    "status": m.status,
+                    "origin_channel": m.origin_channel or "",
+                    "origin_umo": m.origin_umo or "",
+                    "origin_peer_id": m.origin_peer_id or "",
+                    "merged_count": m.merged_count,
+                    "recall_count": m.recall_count,
+                    "occurred_at": m.occurred_at,
+                    "last_seen_at": m.last_seen_at,
+                    "created_at": m.created_at,
+                }
+            )
+        out["items"] = items
+        out["count"] = len(items)
+        try:
+            out["stats"] = store.stats()
+        except Exception:
+            pass
+        try:
+            out["core_blocks"] = [
+                {
+                    "id": b["id"],
+                    "label": b["label"],
+                    "content": b["content"],
+                    "user_id": b["user_id"] or "",
+                    "salience": b["salience"],
+                    "pinned": bool(b["pinned"]),
+                    "sensitivity": b["sensitivity"] or "normal",
+                }
+                for b in store.list_core_blocks(role_id)
+            ]
+        except Exception:
+            out["core_blocks"] = []
+        try:
+            out["open_loops"] = [
+                {
+                    "id": getattr(o, "id", 0),
+                    "topic": getattr(o, "topic", ""),
+                    "kind": getattr(o, "kind", ""),
+                    "due_at": getattr(o, "due_at", 0),
+                    "status": getattr(o, "status", ""),
+                    "created_at": getattr(o, "created_at", 0),
+                }
+                for o in store.list_open_loops(role_id, status="open", limit=50)
+            ]
+        except Exception:
+            out["open_loops"] = []
+        try:
+            out["people"] = [
+                {
+                    "user_id": p.user_id,
+                    "nickname": p.nickname or "",
+                    "summary": p.summary or "",
+                    "confidence": p.confidence,
+                    "evidence_count": p.evidence_count,
+                    "sensitivity": p.sensitivity,
+                }
+                for p in store.list_people(role_id, limit=50)
+            ]
+        except Exception:
+            out["people"] = []
+        return out
+
+    def memory_search(self, query: str = "", *, top_k: int = 8, role_id: str = "") -> dict[str, Any]:
+        role_id = role_id or self.role_id()
+        memory = getattr(self.plugin, "memory", None)
+        if memory is None:
+            return {"ok": False, "error": "记忆系统未就绪", "hits": []}
+        try:
+            from .bridge import run_sync
+
+            res = run_sync(memory.search(role_id, str(query or "")))
+        except Exception as exc:
+            return {"ok": False, "error": f"检索失败：{exc}", "hits": []}
+        if not isinstance(res, dict):
+            return {"ok": True, "hits": [], "raw": str(res)}
+        if int(top_k or 8) > 0:
+            res["hits"] = list(res.get("hits") or [])[: int(top_k or 8)]
+        res.setdefault("ok", True)
+        return res
+
+    # ── 主动消息 ──────────────────────────────────────────────
+    def proactive_view(self, umo: str = "", *, limit: int = 30) -> dict[str, Any]:
+        out: dict[str, Any] = {"ok": True, "umo": umo, "ledger": [], "groups": [], "budget": {}}
+        db = self.db
+        if db is None:
+            out["error"] = "数据库未就绪"
+            return out
+        try:
+            out["ledger"] = [
+                {
+                    "id": r["id"],
+                    "umo": r["umo"],
+                    "user_id": r["user_id"],
+                    "kind": r["kind"],
+                    "intent": r["intent"],
+                    "text": r["text"],
+                    "state": r["state"],
+                    "created_at": r["created_at"],
+                    "sent_at": r["sent_at"],
+                    "error": r["error"],
+                }
+                for r in db.recent_ledger(umo, limit=max(1, int(limit or 30)))
+            ]
+        except Exception as exc:
+            out["ledger_error"] = str(exc)
+        try:
+            out["budget"] = db.get_budget(umo) if umo else {}
+        except Exception:
+            out["budget"] = {}
+        try:
+            out["groups"] = [
+                {
+                    "umo": g["umo"],
+                    "last_message_at": g["last_message_at"],
+                    "last_bot_at": g["last_bot_at"],
+                    "flow_until": g["flow_until"],
+                    "ignored_streak": g["ignored_streak"],
+                    "topic_last_at": g["topic_last_at"],
+                    "icebreak_last_at": g["icebreak_last_at"],
+                }
+                for g in db.list_group_states(limit=50)
+            ]
+        except Exception:
+            out["groups"] = []
+        proactive = getattr(self.plugin, "proactive", None)
+        if proactive is not None:
+            try:
+                out["enabled"] = bool(proactive.enabled())
+                out["paused_all"] = bool(proactive.paused(""))
+                if umo:
+                    out["paused"] = bool(proactive.paused(umo))
+                    out["status"] = proactive.status(umo)
+            except Exception:
+                pass
+        if umo:
+            try:
+                out["last_proactive"] = db.get_meta(f"last_proactive:{umo}") or {}
+            except Exception:
+                pass
+        return out
+
+    def proactive_action(self, action: str, *, umo: str = "", reason: str = "") -> dict[str, Any]:
+        """面板操作：pause / resume / preview / trigger。"""
+        proactive = getattr(self.plugin, "proactive", None)
+        if proactive is None:
+            return {"ok": False, "error": "主动消息模块未就绪"}
+        act = str(action or "").strip().lower()
+        try:
+            if act == "pause":
+                proactive.pause(umo or "", True)
+                return {"ok": True, "action": "pause", "umo": umo, "reason": reason}
+            if act == "resume":
+                proactive.pause(umo or "", False)
+                return {"ok": True, "action": "resume", "umo": umo}
+            if act in ("preview", "trigger"):
+                if not umo:
+                    return {"ok": False, "error": "需要 umo"}
+                res = proactive.try_once(umo, manual=True, force=(act == "trigger"))
+                return {"ok": True, "action": act, "result": res}
+        except Exception as exc:
+            return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        return {"ok": False, "error": f"未知操作：{action}"}
+
+    # ── 配置 ──────────────────────────────────────────────────
+    def config_view(self, *, group: str = "", search: str = "") -> dict[str, Any]:
+        cfg = self.config
+        out: dict[str, Any] = {"ok": True, "groups": [], "items": [], "issues": []}
+        if cfg is None:
+            out["error"] = "配置未就绪"
+            return out
+        try:
+            from ..core.config import ENUMS, RANGES  # type: ignore
+            from ..core.defaults import GROUPS, INTERNAL_DEFAULTS, TYPES  # type: ignore
+        except Exception:
+            try:
+                from core.config import ENUMS, RANGES  # type: ignore
+                from core.defaults import GROUPS, INTERNAL_DEFAULTS, TYPES  # type: ignore
+            except Exception:
+                ENUMS, RANGES, GROUPS, INTERNAL_DEFAULTS, TYPES = {}, {}, {}, {}, {}  # type: ignore
+        try:
+            out["issues"] = [{"key": k, "message": m} for k, m in cfg.validate()]
+        except Exception:
+            pass
+        grouped = {}
+        try:
+            grouped = cfg.groups()
+        except Exception:
+            grouped = {}
+        out["groups"] = [{"name": name, "count": len(keys)} for name, keys in grouped.items()]
+        g = str(group or "").strip()
+        s = str(search or "").strip().lower()
+        for key in TYPES:
+            gname = GROUPS.get(key, "")
+            if g and gname != g and not gname.startswith(g):
+                continue
+            if s and s not in key.lower() and s not in gname.lower():
+                continue
+            try:
+                value = cfg.get(key)
+            except Exception:
+                value = ""
+            if _is_secret_key(key):
+                value = _mask(value)
+            item = {
+                "key": key,
+                "group": gname,
+                "type": TYPES.get(key, "string"),
+                "value": value,
+                "default": INTERNAL_DEFAULTS.get(key),
+                "explicit": bool(cfg.is_explicit(key)) if hasattr(cfg, "is_explicit") else False,
+            }
+            if key in ENUMS:
+                item["enum"] = list(ENUMS[key])
+            if key in RANGES:
+                item["range"] = list(RANGES[key])
+            out["items"].append(item)
+        return out
+
+    def config_update(self, values: dict[str, Any]) -> dict[str, Any]:
+        cfg = self.config
+        out: dict[str, Any] = {"ok": True, "updated": [], "ignored": [], "issues": []}
+        if cfg is None:
+            return {"ok": False, "error": "配置未就绪", "updated": [], "ignored": [], "issues": []}
+        if not isinstance(values, dict):
+            return {"ok": False, "error": "values 必须是对象", "updated": [], "ignored": [], "issues": []}
+        known = _known_keys()
+        try:
+            from ..core.defaults import TYPES  # type: ignore
+        except Exception:
+            try:
+                from core.defaults import TYPES  # type: ignore
+            except Exception:
+                TYPES = {}  # type: ignore
+        for k, v in values.items():
+            key = str(k)
+            if key not in known:
+                out["ignored"].append(key)
+                continue
+            typ = TYPES.get(key, "string")
+            try:
+                cfg.set(key, _coerce(key, v, typ), persist=True)
+                out["updated"].append(key)
+            except Exception as exc:
+                out["issues"].append({"key": key, "message": str(exc)})
+        try:
+            cfg.save()
+        except Exception:
+            pass
+        try:
+            out["issues"].extend({"key": k, "message": m} for k, m in cfg.validate())
+        except Exception:
+            pass
+        reload_fn = getattr(self.plugin, "reload_persona", None)
+        if callable(reload_fn):
+            try:
+                reload_fn()
+            except Exception:
+                pass
+        return out
+
+    # ── 迁移 / 备份 / 诊断 ────────────────────────────────────
+    def transfer_view(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"ok": True, "exports": [], "backups": [], "data_dir": ""}
+        data_dir = Path(getattr(self.plugin, "data_dir", ".") or ".")
+        out["data_dir"] = str(data_dir)
+        exp = data_dir / "exports"
+        if exp.is_dir():
+            try:
+                out["exports"] = [
+                    {"name": p.name, "size": p.stat().st_size, "mtime": int(p.stat().st_mtime)}
+                    for p in sorted(exp.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True)[:50]
+                ]
+            except Exception:
+                pass
+        bak = data_dir / "backups"
+        if bak.is_dir():
+            try:
+                out["backups"] = [
+                    {"name": p.name, "size": p.stat().st_size, "mtime": int(p.stat().st_mtime)}
+                    for p in sorted(bak.glob("*.db"), key=lambda x: x.stat().st_mtime, reverse=True)[:50]
+                ]
+            except Exception:
+                pass
+        db = self.db
+        if db is not None:
+            try:
+                out["stats"] = db.stats()
+                out["schema_version"] = db.get_meta("schema_version")
+            except Exception:
+                pass
+        return out
+
+    def diagnostics(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"ok": True, "checks": []}
+        checks = out["checks"]
+
+        def add(name: str, ok: bool, detail: str = "") -> None:
+            checks.append({"name": name, "ok": bool(ok), "detail": str(detail)})
+
+        cfg = self.config
+        if cfg is not None:
+            try:
+                issues = cfg.validate()
+                add("config", not issues, f"{len(issues)} 项校验问题" if issues else "配置校验通过")
+            except Exception as exc:
+                add("config", False, str(exc))
+        db = self.db
+        if db is not None:
+            try:
+                add("database", True, f"schema_version={db.get_meta('schema_version')} stats={db.stats()}")
+            except Exception as exc:
+                add("database", False, str(exc))
+            try:
+                ok = bool(db.integrity_check())
+                add("integrity", ok, "ok" if ok else "integrity_check 失败")
+            except Exception as exc:
+                add("integrity", False, str(exc))
+        data_dir = Path(getattr(self.plugin, "data_dir", ".") or ".")
+        try:
+            data_dir.mkdir(parents=True, exist_ok=True)
+            probe = data_dir / ".hc_write_probe"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            add("data_dir", True, str(data_dir))
+        except Exception as exc:
+            add("data_dir", False, str(exc))
+        memory = getattr(self.plugin, "memory", None)
+        if memory is not None:
+            try:
+                add("memory", bool(memory.enabled()), f"stats={memory.stats(self.role_id())}")
+            except Exception as exc:
+                add("memory", False, str(exc))
+        proactive = getattr(self.plugin, "proactive", None)
+        if proactive is not None:
+            try:
+                add(
+                    "proactive",
+                    bool(proactive.enabled()),
+                    f"paused_all={proactive.paused('')} targets={len(proactive.targets() or {})}",
+                )
+            except Exception as exc:
+                add("proactive", False, str(exc))
+        provider = getattr(self.plugin, "provider", None)
+        if provider is not None:
+            try:
+                ok, used, budget = provider.budget_ok()
+                add("llm_budget", bool(ok), f"used={used} budget={budget}")
+            except Exception as exc:
+                add("llm_budget", False, str(exc))
+        add("bridge", True, "enabled" if getattr(self.plugin, "bridge", None) is not None else "missing")
+        return out
+
+    # ── HTTP 注册 ─────────────────────────────────────────────
+    def _json_response(self, data: dict[str, Any], status: int = 200):
+        try:
+            from astrbot.api.web import json_response  # type: ignore
+
+            return json_response(data, status_code=status)
+        except Exception:
+            return data
+
+    async def _read_params(self) -> dict[str, Any]:
+        """从 query + JSON body 读取参数。"""
+        params: dict[str, Any] = {}
+        try:
+            from astrbot.api.web import request  # type: ignore
+
+            try:
+                q = getattr(request, "query", None)
+                if q is not None:
+                    for k in list(q.keys()):
+                        try:
+                            params[k] = q.get(k)
+                        except Exception:
+                            continue
+            except Exception:
+                pass
+            try:
+                body = await request.json(default=None)
+                if isinstance(body, dict):
+                    params.update(body)
+            except Exception:
+                pass
+        except Exception:
+            pass
+        return params
+
+    def register(self, context: Any) -> list[str]:
+        """向 AstrBot 注册面板 API；返回注册的路由列表。"""
+        if context is None or not hasattr(context, "register_web_api"):
+            return []
+        prefix = self.prefix()
+        routes: list[str] = []
+
+        async def _overview(**kwargs: Any):
+            params = await self._read_params()
+            return self._json_response(self.overview(str(params.get("umo") or "")))
+
+        async def _memories(**kwargs: Any):
+            params = await self._read_params()
+            return self._json_response(
+                self.memories(
+                    query=str(params.get("query") or ""),
+                    limit=int(params.get("limit") or 20),
+                    role_id=str(params.get("role_id") or ""),
+                )
+            )
+
+        async def _search(**kwargs: Any):
+            params = await self._read_params()
+            return self._json_response(
+                self.memory_search(
+                    query=str(params.get("query") or ""),
+                    top_k=int(params.get("top_k") or 8),
+                    role_id=str(params.get("role_id") or ""),
+                )
+            )
+
+        async def _proactive(**kwargs: Any):
+            params = await self._read_params()
+            return self._json_response(
+                self.proactive_view(umo=str(params.get("umo") or ""), limit=int(params.get("limit") or 30))
+            )
+
+        async def _proactive_action(**kwargs: Any):
+            params = await self._read_params()
+            return self._json_response(
+                self.proactive_action(
+                    str(params.get("action") or ""),
+                    umo=str(params.get("umo") or ""),
+                    reason=str(params.get("reason") or ""),
+                )
+            )
+
+        async def _config(**kwargs: Any):
+            params = await self._read_params()
+            return self._json_response(
+                self.config_view(group=str(params.get("group") or ""), search=str(params.get("search") or ""))
+            )
+
+        async def _config_update(**kwargs: Any):
+            params = await self._read_params()
+            values = params.get("values") if isinstance(params.get("values"), dict) else params
+            return self._json_response(self.config_update(values if isinstance(values, dict) else {}))
+
+        async def _transfer(**kwargs: Any):
+            return self._json_response(self.transfer_view())
+
+        async def _diagnostics(**kwargs: Any):
+            return self._json_response(self.diagnostics())
+
+        handlers = [
+            ("/panel/overview", _overview, ["GET"], "插件面板概览"),
+            ("/panel/memories", _memories, ["GET"], "记忆列表/核心记忆/未完成/人物"),
+            ("/panel/memory/search", _search, ["GET"], "记忆检索"),
+            ("/panel/proactive", _proactive, ["GET"], "主动消息账本与状态"),
+            ("/panel/proactive/action", _proactive_action, ["POST"], "暂停/恢复/预览/触发主动消息"),
+            ("/panel/config", _config, ["GET"], "配置分组与条目"),
+            ("/panel/config/update", _config_update, ["POST"], "更新配置项"),
+            ("/panel/transfer", _transfer, ["GET"], "导出与备份文件列表"),
+            ("/panel/diagnostics", _diagnostics, ["GET"], "自检诊断"),
+        ]
+        for sub, handler, methods, desc in handlers:
+            route = f"{prefix}{sub}"
+            try:
+                context.register_web_api(route, handler, methods, desc)
+                routes.append(route)
+            except Exception as exc:  # pragma: no cover - 由 AstrBot 环境决定
+                logger.warning("注册面板 API 失败 %s: %s", route, exc)
+        return routes

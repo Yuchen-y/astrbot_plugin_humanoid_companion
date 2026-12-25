@@ -1,8 +1,8 @@
 # astrbot_plugin_humanoid_companion（拟人陪伴）
 
-AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊。当前版本 **1.0.0-beta.3（M3）**。
+AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.4（M4）**。
 
-> 设计文档：[docs/DESIGN.md](docs/DESIGN.md)；记忆方案：[docs/M2_MEMORY.md](docs/M2_MEMORY.md)；主动消息：[docs/M3_PROACTIVE.md](docs/M3_PROACTIVE.md)；变更记录：[CHANGELOG.md](CHANGELOG.md)
+> 设计文档：[docs/DESIGN.md](docs/DESIGN.md)；记忆方案：[docs/M2_MEMORY.md](docs/M2_MEMORY.md)；主动消息：[docs/M3_PROACTIVE.md](docs/M3_PROACTIVE.md)；面板与桥接：[docs/M4_PANEL_BRIDGE.md](docs/M4_PANEL_BRIDGE.md)；变更记录：[CHANGELOG.md](CHANGELOG.md)
 
 ## 阶段路线
 
@@ -10,10 +10,10 @@ AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪
 | --- | --- | --- | --- |
 | M1 | `1.0.0-beta.1` | 插件骨架、角色卡/关系/情绪/精力/身体/日程/心理层、状态注入、命令组、lili_state 迁移 | ✅ 已完成 |
 | M2 | `1.0.0-beta.2` | 记忆子系统：跨会话记忆（跨群聊/群私互通/显式披露）、捕获/守卫/总结/断言/检索/注入/核心/人物卡/画像/未完成/维护/工具/历史导入/知识图谱（默认关） | ✅ 已完成 |
-| M3 | `1.0.0-beta.3` | 主动消息与群聊（冲动/候选/闸门/预算/节奏/校验/投递账本/wake 驱动/群聊 flow/icebreak/topic/诊断） | ✅ 当前 |
-| M4 | `1.0.0-beta.4` | Web 面板、桥接 API、导入导出、预设、发布文档 | ⏳ 规划中 |
+| M3 | `1.0.0-beta.3` | 主动消息与群聊（冲动/候选/闸门/预算/节奏/校验/投递账本/wake 驱动/群聊 flow/icebreak/topic/诊断） | ✅ 已完成 |
+| M4 | `1.0.0-beta.4` | Web 面板、桥接 API、导入导出、预设、发布文档 | ✅ 当前 |
 
-M3 已接入**主动消息与群聊**（`/companion proactive ...`、`/companion group ...`、`/companion debug on|off`、`/companion history import` 可用）；Web 面板与桥接 API 仍为 M4 规划。
+M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/companion export|import|bridge`、`/companion memory export`、AstrBot 插件页「拟人陪伴面板」可用）；M1–M4 全部完成。
 
 ## 环境要求
 
@@ -28,7 +28,7 @@ M3 已接入**主动消息与群聊**（`/companion proactive ...`、`/companion
 
 1. 把本仓库放到 AstrBot 的 `data/plugins/astrbot_plugin_humanoid_companion/`（目录名须与 `metadata.yaml` 的 `name` 一致）。
 2. 在该 AstrBot 配置档案（profile）的插件白名单里加入 `astrbot_plugin_humanoid_companion`，或在 WebUI「插件」页启用。
-3. 重载/重启 AstrBot。控制台应出现：`[astrbot_plugin_humanoid_companion] 已加载（M3）：数据目录 ...`。
+3. 重载/重启 AstrBot。控制台应出现：`[astrbot_plugin_humanoid_companion] 已加载（M4）：数据目录 ...`。
 
 首次启用时 AstrBot 会按 `_conf_schema.json` 生成配置。**插件会把关键状态写入** `data/plugin_data/astrbot_plugin_humanoid_companion/`：
 
@@ -90,7 +90,9 @@ M3 已接入**主动消息与群聊**（`/companion proactive ...`、`/companion
 | `/companion persona show`、`persona edit <字段> <内容>`、`persona reload` | 查看/修改/重载角色卡 |
 | `/companion import-lili [--dry-run]` | 从 lili_state 迁移配置与状态（见下） |
 | `/companion self-check` | 自检：配置校验、数据库完整性、插件就绪状态 |
-| `/companion export`、`backup` | 导出配置与统计 JSON、备份数据库 |
+| `/companion export [--redact]`、`backup` | 导出配置/记忆/统计 JSON（`--redact` 脱敏）、备份数据库 |
+| `/companion import <文件\|JSON> [--dry-run]` | 导入配置与记忆（管理员；导入前自动备份） |
+| `/companion bridge [methods\|state\|relation\|memories\|pause\|resume]` | 桥接 API 调试（管理员） |
 | `/companion config export\|import <json>\|reset\|preset <default\|low\|high>` | 配置导出/导入/重置/一键预设 |
 | `/companion memory stats` | 记忆统计（数量 + 开关状态） |
 | `/companion memory search <关键词>` | 搜索记忆（管理员；群聊不显示正文） |
@@ -101,6 +103,7 @@ M3 已接入**主动消息与群聊**（`/companion proactive ...`、`/companion
 | `/companion memory import-history [--dry-run]` | 导入宿主历史会话（管理员） |
 | `/companion memory decay [--dry-run]` / `backup` | 衰减与归档 / 备份记忆数据库（管理员） |
 | `/companion memory kg [list\|add <主语> <关系> <宾语>\|clear]` | 知识图谱（默认关；管理员） |
+| `/companion memory export [--redact\|--full]` | 导出记忆包（默认脱敏；管理员） |
 | `/companion proactive [status\|on\|off\|trigger\|preview\|budget]` | 主动消息状态/暂停/手动触发/预览/额度 |
 | `/companion group [status\|on\|off\|list]` | 群聊主动开关与群状态（on/off 需管理员） |
 | `/companion history import [--dry-run]` | 导入宿主历史会话（管理员） |
@@ -182,6 +185,17 @@ M3 已接入**主动消息与群聊**（`/companion proactive ...`、`/companion
 - **诊断**：`/companion proactive status|on|off|trigger|preview|budget`、`/companion group status|on|off|list`、`/companion debug on|off`、`/companion why`。
 - **接口**：`ProactiveEngine.try_once/tick/on_wake_request/on_wake_response/after_wake_sent/hint_block/explain/status`、`GuardChain`、`UrgeManager`、`CandidateBuilder`、`Delivery`、`GroupManager`。
 
+## 面板、桥接与导出导入（M4）
+
+完整说明：[docs/M4_PANEL_BRIDGE.md](docs/M4_PANEL_BRIDGE.md)。
+
+- **Web 面板**：`metadata.yaml` 声明 `views: panel`（`target: plugin_page`），页面 `views/panel/index.html`（概览 / 记忆 / 主动消息 / 配置 / 迁移与备份 / 自检）；`PanelService.register(context)` 注册 9 条 `/astrbot_plugin_humanoid_companion/panel/...` API；配置页敏感键打码、保存做类型转换；`panel_enabled=false` 时页面只显示提示。
+- **桥接 API**（`bridge_enabled=true`）：`plugin.bridge.get_state/get_relation/get_schedule/get_memories/add_memory/proactive_pause/proactive_resume/on_event/dispatch/list_methods`；其他插件用 `context.get_registered_star("astrbot_plugin_humanoid_companion").star_cls` 或 `web.bridge.get_plugin(context)` 取实例；失败返回 `{ok: false, error}`，不抛异常。
+- **外部 HTTP API**（`external_api_enabled=false` 默认关）：`/health`、`/state`、`/relation`、`/schedule`、`/memories`、`/remember`、`/proactive/pause|resume`；`external_api_token` 走 `Authorization: Bearer`；`external_api_port>0` 才监听（默认 `127.0.0.1`）。
+- **导出/导入**：`/companion export [--redact]`（`data_dir/exports/export_<ts>.json`，`schema=humanoid_companion.export.v1`）、`/companion import <文件|JSON> [--dry-run]`（导入前自动备份到 `backups/pre_import_<ts>.db`；配置 → 核心记忆 → 未完成话题 → 记忆，指纹幂等，脱敏条目跳过）、`/companion memory export [--redact|--full]`。
+- **命令**：`/companion export|import|bridge`、`/companion memory export`（管理员；群聊不打印正文）。
+- **生命周期**：`initialize()` 启动心跳 → 注册面板 API → 启动外部 API；`terminate()` 停止外部 API 并关闭数据库。
+
 ## 测试
 
 ```bash
@@ -189,11 +203,13 @@ M3 已接入**主动消息与群聊**（`/companion proactive ...`、`/companion
 TZ=Asia/Shanghai python -m pytest tests/ -q
 ```
 
-当前：`212 passed`（`tests/test_core.py`、`tests/test_roleplay.py`、`tests/test_memory.py`、`tests/test_proactive.py`、`tests/test_integration.py`）。测试覆盖配置空默认/校验、时钟、数据库、去重与文本工具；角色卡/关系/情绪/身体/日程/心理层/主人/群聊风格/输入状态/更新器；记忆受众/可见性/披露/守卫/分类/存储/写入/总结/检索/注入/核心/人物卡/维护/历史导入/服务/知识图谱；主动消息冲动/校验/分条/闸门/候选/群状态/投递/引擎/wake 钩子/命令；注入构造器、插件钩子、命令组、lili_state 迁移、记忆钩子与命令。
+当前：`224 passed`（`tests/test_core.py`、`tests/test_roleplay.py`、`tests/test_memory.py`、`tests/test_proactive.py`、`tests/test_panel_bridge.py`、`tests/test_integration.py`）。测试覆盖配置空默认/校验、时钟、数据库、去重与文本工具；角色卡/关系/情绪/身体/日程/心理层/主人/群聊风格/输入状态/更新器；记忆受众/可见性/披露/守卫/分类/存储/写入/总结/检索/注入/核心/人物卡/维护/历史导入/服务/知识图谱；主动消息冲动/校验/分条/闸门/候选/群状态/投递/引擎/wake 钩子/命令；桥接 API/面板/外部 HTTP API/导出导入/命令集成/初始化注册；注入构造器、插件钩子、命令组、lili_state 迁移、记忆钩子与命令。
 
-## 已知限制（M3）
+## 已知限制（M4）
 
-- Web 面板、对外 HTTP/桥接 API（M4）尚未实现；`bridge_enabled`、`external_api_*`、`panel_*` 配置保留未启用。
+- 面板页面为单文件原生 JS（无构建步骤），仅覆盖 9 个面板接口；外部 HTTP API 无 TLS/限流，默认只监听 `127.0.0.1`。
+- 导入仅恢复配置/记忆/核心记忆/未完成话题，不恢复关系数值、日程、账本等运行时状态。
+- 未做真机 24h 观察（当前环境无真实 QQ/LLM 凭据）；面板与桥接在本地测试与 AstrBot 配置对象上验证。
 - 主动消息 `wake` 模式依赖宿主 `wake_main_agent`（AstrBot 4.30.4 已实测）；低版本可改 `generate_mode="direct"`。
 - 群聊主动默认关闭；群聊收口/参考库为轻量实现，未做跨机器人协调（仅 `group_cross_bot_gap_seconds` 节流）。
 - 知识图谱仅最小实现（默认关），不做实体消歧/多跳推理。
