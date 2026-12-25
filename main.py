@@ -108,6 +108,7 @@ try:
     from .inject.builder import InjectBuilder, InjectContext
     from .memory.service import MemoryService
     from .migrations.lili_import import LiliImporter
+    from .proactive import ProactiveEngine
     from .roleplay.body import BodyManager
     from .roleplay.group_style import GroupStyleManager
     from .roleplay.input_state import InputStateManager
@@ -132,6 +133,7 @@ except ImportError:  # 以顶层模块方式导入（单测直接 import main）
     from astrbot_plugin_humanoid_companion.inject.builder import InjectBuilder, InjectContext  # type: ignore
     from astrbot_plugin_humanoid_companion.memory.service import MemoryService  # type: ignore
     from astrbot_plugin_humanoid_companion.migrations.lili_import import LiliImporter  # type: ignore
+    from astrbot_plugin_humanoid_companion.proactive import ProactiveEngine  # type: ignore
     from astrbot_plugin_humanoid_companion.roleplay.body import BodyManager  # type: ignore
     from astrbot_plugin_humanoid_companion.roleplay.group_style import GroupStyleManager  # type: ignore
     from astrbot_plugin_humanoid_companion.roleplay.input_state import InputStateManager  # type: ignore
@@ -346,7 +348,7 @@ class HumanoidCompanionPlugin(Star):
         try:
             self._build(config)
             self._ready = True
-            logger.info("[%s] 已加载（M2）：数据目录 %s", PLUGIN_NAME, self.data_dir)
+            logger.info("[%s] 已加载（M3）：数据目录 %s", PLUGIN_NAME, self.data_dir)
         except Exception as exc:  # 初始化失败不抛出，插件保持可查看错误
             self._error = f"{type(exc).__name__}: {exc}"
             logger.error("[%s] 初始化失败：%s", PLUGIN_NAME, self._error, exc_info=True)
@@ -357,6 +359,7 @@ class HumanoidCompanionPlugin(Star):
             self.persona = Persona(self.config)
             self.provider = Provider(self.config, None, context)
             self.memory = None
+            self.proactive = None
             self.commands = CompanionCommands(self)
 
     # ------------------------------------------------------------------ 组装
@@ -416,6 +419,20 @@ class HumanoidCompanionPlugin(Star):
             context=self.context,
             data_dir=self.data_dir,
         )
+        self.proactive = ProactiveEngine(
+            self.config,
+            self.db,
+            self.clock,
+            persona=self.persona,
+            state=self.state,
+            mood=self.mood,
+            schedule=self.schedule,
+            body=self.body,
+            master=self.master,
+            memory=self.memory,
+            provider=self.provider,
+            context=self.context,
+        )
         self.commands = CompanionCommands(self)
 
     def _data_root_for_migration(self) -> Path | None:
@@ -441,6 +458,18 @@ class HumanoidCompanionPlugin(Star):
             logger.debug("reload_persona 失败: %s", exc)
 
     # ------------------------------------------------------------------ 生命周期
+    async def initialize(self) -> None:
+        """AstrBot 生命周期钩子：启动主动消息心跳（M3）。"""
+        if self._error or not self._ready or self.db is None:
+            return
+        try:
+            if not self.config.get_bool("enabled", True):
+                return
+            if self.proactive is not None:
+                await self.proactive.start()
+        except Exception as exc:
+            logger.debug("主动消息心跳启动失败: %s", exc)
+
     def _spawn(self, coro: Any) -> None:
         try:
             task = asyncio.create_task(coro)
@@ -467,6 +496,11 @@ class HumanoidCompanionPlugin(Star):
 
     async def terminate(self) -> None:
         """插件卸载/重载时清理任务与数据库连接。"""
+        try:
+            if getattr(self, "proactive", None) is not None:
+                await self.proactive.stop()
+        except Exception:
+            pass
         for task in list(self._tasks):
             task.cancel()
         if self._tasks:
@@ -527,6 +561,17 @@ class HumanoidCompanionPlugin(Star):
             if self.config.get_bool("input_state_enabled", True):
                 self.input_state.observe(umo, text, now)
             await self._capture_memory(event, role_id, umo, uid, text, is_group, now)
+            # M3：登记主动消息目标与会话状态（心跳只会考虑登记过的会话）
+            if getattr(self, "proactive", None) is not None:
+                try:
+                    if is_group:
+                        self.proactive.group.observe(umo, uid, _sender_name(event), text, now)
+                        if self.config.get_bool("group_proactive_enabled", False):
+                            self.proactive.register_target(umo, uid, role_id, True, now)
+                    else:
+                        self.proactive.register_target(umo, uid, role_id, False, now)
+                except Exception as exc:
+                    logger.debug("主动消息目标登记失败: %s", exc)
             # 标记已观察，on_llm_response 不再重复计数
             _set_extra(event, "_hc_observed", True)
             _set_extra(event, "_hc_meta", {"umo": umo, "uid": uid, "role_id": role_id, "is_group": is_group})
@@ -552,6 +597,28 @@ class HumanoidCompanionPlugin(Star):
             is_group = _is_group(event)
 
             self.updater.prepare(role_id, uid, now)
+
+            # M3：主动消息 wake 事件走专用分支（不当作对方发来的消息）
+            if getattr(self, "proactive", None) is not None and self.proactive.is_wake_event(event):
+                try:
+                    ctx = InjectContext(
+                        umo=umo,
+                        role_id=role_id,
+                        user_id=uid,
+                        user_text="",
+                        is_group=is_group,
+                        now=now,
+                    )
+                    self.builder.apply(req, ctx)
+                except Exception as exc:
+                    logger.debug("wake 状态注入失败: %s", exc)
+                await self.proactive.on_wake_request(event, req)
+                _set_extra(
+                    event,
+                    "_hc_ctx",
+                    {"umo": umo, "uid": uid, "role_id": role_id, "is_group": is_group, "ts": now},
+                )
+                return
 
             # 若消息观察钩子未运行（如测试/其它入口），这里补一次观察
             if not _extra(event, "_hc_observed", False):
@@ -601,6 +668,15 @@ class HumanoidCompanionPlugin(Star):
                 except Exception as exc:
                     logger.debug("记忆注入构建失败: %s", exc)
 
+            # M3：普通轮里给一点“此刻的念头”（冲动接近阈值时才出现）
+            if getattr(self, "proactive", None) is not None:
+                try:
+                    hint = self.proactive.hint_block(umo, role_id, uid, is_group, now)
+                    if hint:
+                        memory_blocks.append(("proactive_hint", "此刻的念头", hint, 60, 13))
+                except Exception as exc:
+                    logger.debug("主动念头提示失败: %s", exc)
+
             ctx = InjectContext(
                 umo=umo,
                 role_id=role_id,
@@ -632,6 +708,10 @@ class HumanoidCompanionPlugin(Star):
             ctx = _extra(event, "_hc_ctx")
             if not isinstance(ctx, dict):
                 return  # 非本插件参与的对话，不结算
+            # M3：主动消息 wake 事件：校验/补救改写响应并记账，不做普通回合结算
+            if _extra(event, "_hc_proactive", False) and getattr(self, "proactive", None) is not None:
+                await self.proactive.on_wake_response(event, resp)
+                return
             bot_text = _response_text(resp).strip()
             if not bot_text:
                 return
@@ -687,6 +767,11 @@ class HumanoidCompanionPlugin(Star):
                 return
             if not _extra(event, "_hc_proactive", False):
                 return
+            if getattr(self, "proactive", None) is not None:
+                try:
+                    await self.proactive.after_wake_sent(event)
+                except Exception as exc:
+                    logger.debug("主动消息收尾失败: %s", exc)
             if _extra(event, "_hc_mem_bot_captured", False):
                 return
             umo = _umo(event)

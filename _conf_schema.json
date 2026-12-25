@@ -2157,6 +2157,13 @@
     "hint": "",
     "default": 0
   },
+  "__group__E. 主动消息与群聊": {
+    "description": "═══ E. 主动消息与群聊 ═══",
+    "type": "string",
+    "hint": "",
+    "default": "",
+    "invisible": true
+  },
   "__group__F. 注入与编排": {
     "description": "═══ F. 注入与编排 ═══",
     "type": "string",
@@ -2368,5 +2375,785 @@
     "type": "bool",
     "hint": "",
     "default": true
+  },
+  "proactive_enabled": {
+    "description": "主动消息总开关",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "allow_private_chat": {
+    "description": "允许私聊主动消息",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "allow_group_chat": {
+    "description": "允许群聊主动消息",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "group_proactive_enabled": {
+    "description": "允许群聊主动发言（默认关）",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "activity_level": {
+    "description": "主动活跃度（0-100）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "heartbeat_min_minutes": {
+    "description": "心跳最小间隔（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "heartbeat_max_minutes": {
+    "description": "心跳最大间隔（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "urge_refill_hours": {
+    "description": "主动冲动回填周期（小时）",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "recent_talk_minutes": {
+    "description": "刚聊过多久内不主动（分钟，0=不启用）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "min_gap_minutes": {
+    "description": "两次主动消息最小间隔（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "hard_gap_minutes": {
+    "description": "硬最小间隔（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "max_gap_minutes": {
+    "description": "两次主动消息最大间隔（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "gap_jitter_low": {
+    "description": "间隔抖动下限",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "gap_jitter_high": {
+    "description": "间隔抖动上限",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "hourly_sends_cap": {
+    "description": "每小时主动消息上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "daily_sends_cap": {
+    "description": "每日主动消息上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "user_cooldown_minutes": {
+    "description": "对同一用户的冷却（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "max_sends_per_round": {
+    "description": "每轮心跳最多发送目标数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "batch_send_concurrency": {
+    "description": "批量发送并发数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "weekend_boost": {
+    "description": "周末活跃度加成",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "adaptive_reply_rate": {
+    "description": "按回复率自适应活跃度",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "reply_window_hours": {
+    "description": "回复率统计窗口（小时）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "silent_giveup_days": {
+    "description": "连续不回复多少天停止主动（0=不启用）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "quiet_start": {
+    "description": "安静时段开始小时",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "quiet_end": {
+    "description": "安静时段结束小时",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "respect_user_rhythm": {
+    "description": "尊重用户作息（活跃时段才发）",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "greeting_enabled": {
+    "description": "问候类主动消息",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "greeting_morning_start": {
+    "description": "早安窗口开始",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "greeting_morning_end": {
+    "description": "早安窗口结束",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "greeting_midday_start": {
+    "description": "午间窗口开始",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "greeting_midday_end": {
+    "description": "午间窗口结束",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "greeting_night_start": {
+    "description": "晚安窗口开始",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "greeting_night_end": {
+    "description": "晚安窗口结束",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "followup_enabled": {
+    "description": "追话（对方没回）",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "probe_after_minutes": {
+    "description": "轻探间隔（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "followup_after_minutes": {
+    "description": "追话间隔（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "followup_max_minutes": {
+    "description": "追话最长回看（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "followup_cooldown_minutes": {
+    "description": "追话冷却（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "continue_enabled": {
+    "description": "接话（自己话没说完）",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "continue_after_minutes": {
+    "description": "接话间隔（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "continue_window_hours": {
+    "description": "接话回看窗口（小时）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "cue_followup": {
+    "description": "由头跟进（约定/承诺到点）",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "impulse_enabled": {
+    "description": "冲动型主动",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "impulse_daily_max": {
+    "description": "冲动型每日上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "impulse_cooldown_minutes": {
+    "description": "冲动型冷却（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "loop_enabled": {
+    "description": "未完成话题回访",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "loop_min_hours": {
+    "description": "回访最短间隔（小时）",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "loop_max_hours": {
+    "description": "回访最长间隔（小时）",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "closer_enabled": {
+    "description": "收尾消息",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "closer_after_hours": {
+    "description": "收尾触发（小时）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "closing_guard_enabled": {
+    "description": "收尾保护",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "closing_guard_window_seconds": {
+    "description": "收尾保护窗口（秒）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "closing_guard_prompt_enabled": {
+    "description": "收尾保护提示",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "special_care_enabled": {
+    "description": "特别关心开关",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "special_care_uids": {
+    "description": "特别关心用户列表",
+    "type": "list",
+    "hint": "",
+    "default": []
+  },
+  "special_care_targets": {
+    "description": "特别关心目标会话列表",
+    "type": "list",
+    "hint": "",
+    "default": []
+  },
+  "special_care_auto": {
+    "description": "自动识别特别关心",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "special_care_min_affection": {
+    "description": "自动特别关心的最低好感",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "special_care_min_turns": {
+    "description": "自动特别关心的最少回合",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "special_care_min_messages": {
+    "description": "自动特别关心的最少消息数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "special_care_gap_minutes": {
+    "description": "特别关心间隔（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "special_care_daily_cap": {
+    "description": "特别关心每日上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "special_care_hourly_cap": {
+    "description": "特别关心每小时上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "special_care_ignore_quiet": {
+    "description": "特别关心可越过安静时段",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "intimacy_affection_min": {
+    "description": "亲密主动所需好感",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "intimacy_libido_rise": {
+    "description": "亲密主动所需性欲涨幅",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "intimacy_cooldown_hours": {
+    "description": "亲密主动冷却（小时）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "planning_enabled": {
+    "description": "候选规划开关",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "intent_layer": {
+    "description": "意图层",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "llm_gate": {
+    "description": "LLM 闸门",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "gate_energy_floor": {
+    "description": "精力低于此值不主动",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "skip_cooldown_minutes": {
+    "description": "跳过冷却（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "remedy_retry_enabled": {
+    "description": "校验失败补救重试",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "remedy_retry_attempts": {
+    "description": "补救重试次数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "anchor_repeat_cooldown_hours": {
+    "description": "同由头重复冷却（小时）",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "generate_mode": {
+    "description": "生成模式：wake / direct / simulated",
+    "type": "string",
+    "hint": "",
+    "default": ""
+  },
+  "simulated_message_enabled": {
+    "description": "模拟消息（不实际发送）",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "strict_proactive_provider": {
+    "description": "主动消息强制使用专用 provider",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "max_output_tokens_enabled": {
+    "description": "限制输出 token",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "max_message_length": {
+    "description": "主动消息最大字数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "allow_burst": {
+    "description": "允许连发多段",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "part_interval_min_seconds": {
+    "description": "分段最小间隔（秒）",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "part_interval_max_seconds": {
+    "description": "分段最大间隔（秒）",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "wake_history_mode": {
+    "description": "wake 提示写回历史方式：strip / inworld / keep",
+    "type": "string",
+    "hint": "",
+    "default": ""
+  },
+  "persist_proactive_history": {
+    "description": "主动消息写回会话历史",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "store_message_text": {
+    "description": "私聊主动消息存正文",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "group_store_message_text": {
+    "description": "群聊主动消息存正文",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "history_ingest": {
+    "description": "主动消息写入记忆",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "history_private_only": {
+    "description": "仅私聊写回历史",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "context_inject_count": {
+    "description": "主动消息注入上下文条数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "topic_memory_count": {
+    "description": "主动消息注入主题记忆条数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "group_flow_enabled": {
+    "description": "群聊跟话（说过话后关注窗口）",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "group_air_enabled": {
+    "description": "群聊读空气",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "group_air_gap_seconds": {
+    "description": "读空气最小间隔（秒）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "group_interject_others": {
+    "description": "允许在别人对话中插话",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "group_mention_member": {
+    "description": "主动 @ 群成员",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "flow_window_minutes": {
+    "description": "群聊关注窗口（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "flow_min_gap_seconds": {
+    "description": "群聊跟话最小间隔（秒）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "flow_hold_seconds": {
+    "description": "自己说完后静默（秒）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "flow_max_replies_per_window": {
+    "description": "关注窗口内最多回复",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "flow_hourly_cap": {
+    "description": "群聊跟话每小时上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "flow_ignored_exit": {
+    "description": "连续被忽略退出阈值",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "group_silence_followup_enabled": {
+    "description": "群聊冷场跟进",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "group_silence_followup_after_minutes": {
+    "description": "冷场跟进间隔（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "group_icebreak_enabled": {
+    "description": "群聊破冰",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "group_idle_hours": {
+    "description": "群安静多久后破冰（小时）",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "icebreak_daily_cap": {
+    "description": "破冰每日上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "group_topic_enabled": {
+    "description": "群话题发起",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "group_topic_gap_hours": {
+    "description": "群话题最小间隔（小时）",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "group_topic_daily_cap": {
+    "description": "群话题每日上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "group_topic_max_segments": {
+    "description": "群话题最多段数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "group_daily_total_cap": {
+    "description": "群主动消息每日总上限（0=不限）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "group_targets": {
+    "description": "群聊主动消息目标列表",
+    "type": "list",
+    "hint": "",
+    "default": []
+  },
+  "group_proactive_gap_seconds": {
+    "description": "群聊主动消息全局间隔（秒）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "group_cross_bot_gap_seconds": {
+    "description": "跨 bot 错峰间隔（秒）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "group_event_dedup_hours": {
+    "description": "群事件去重（小时）",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "group_topic_dedup_hours": {
+    "description": "群话题去重（小时）",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "group_message_retention_days": {
+    "description": "群消息保留天数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "group_closeout_enabled": {
+    "description": "群聊收口",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "group_closeout_window_seconds": {
+    "description": "收口窗口（秒）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "group_closeout_threshold": {
+    "description": "收口阈值",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "group_closeout_cooldown_seconds": {
+    "description": "收口冷却（秒）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "group_ref_lib_enabled": {
+    "description": "群参考样本库",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "group_ref_sample_size": {
+    "description": "群参考样本数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "group_ref_prompt_count": {
+    "description": "群参考注入条数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "owner_only_commands": {
+    "description": "仅所有者可执行管理命令",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "allowed_trigger_uids": {
+    "description": "允许触发主动消息的用户",
+    "type": "list",
+    "hint": "",
+    "default": []
+  },
+  "trigger_group_requires_at": {
+    "description": "群聊触发需 @",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "seed_users": {
+    "description": "初始目标用户列表",
+    "type": "list",
+    "hint": "",
+    "default": []
+  },
+  "seed_platform": {
+    "description": "初始目标平台",
+    "type": "string",
+    "hint": "",
+    "default": ""
   }
 }

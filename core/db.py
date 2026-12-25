@@ -1105,6 +1105,207 @@ class Database:
             (umo, hour_key, day_key, int(count), int(time.time())),
         )
 
+    # ------------------------------------------------------------------ 主动消息账本 / 候选 / 群状态（M3）
+    def add_ledger(
+        self,
+        umo: str,
+        *,
+        user_id: str = "",
+        kind: str = "",
+        intent: str = "",
+        text: str = "",
+        state: str = "pending",
+        idempotency_key: str = "",
+        meta: dict[str, Any] | None = None,
+        ts: int | None = None,
+    ) -> int:
+        """写入一条主动消息账本记录，返回 id；同 idempotency_key 已存在时返回 0。"""
+        now = int(ts if ts is not None else time.time())
+        try:
+            cur = self._exec(
+                "INSERT INTO proactive_ledger(umo, user_id, kind, intent, text, state, idempotency_key, created_at, meta_json) "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
+                (
+                    umo,
+                    user_id,
+                    kind,
+                    intent,
+                    text[:2000],
+                    state,
+                    idempotency_key or None,
+                    now,
+                    json.dumps(meta or {}, ensure_ascii=False),
+                ),
+            )
+            return int(cur.lastrowid or 0)
+        except sqlite3.IntegrityError:
+            return 0
+
+    def update_ledger(
+        self,
+        ledger_id: int,
+        *,
+        state: str | None = None,
+        text: str | None = None,
+        error: str | None = None,
+        sent_at: int | None = None,
+        meta: dict[str, Any] | None = None,
+    ) -> None:
+        sets: list[str] = []
+        params: list[Any] = []
+        if state is not None:
+            sets.append("state=?")
+            params.append(state)
+        if text is not None:
+            sets.append("text=?")
+            params.append(text[:2000])
+        if error is not None:
+            sets.append("error=?")
+            params.append(error[:500])
+        if sent_at is not None:
+            sets.append("sent_at=?")
+            params.append(int(sent_at))
+        if meta is not None:
+            sets.append("meta_json=?")
+            params.append(json.dumps(meta, ensure_ascii=False))
+        if not sets:
+            return
+        params.append(int(ledger_id))
+        self._exec(f"UPDATE proactive_ledger SET {', '.join(sets)} WHERE id=?", params)
+
+    def get_ledger(self, ledger_id: int) -> sqlite3.Row | None:
+        return self._one("SELECT * FROM proactive_ledger WHERE id=?", (int(ledger_id),))
+
+    def find_ledger_by_key(self, idempotency_key: str) -> sqlite3.Row | None:
+        if not idempotency_key:
+            return None
+        return self._one("SELECT * FROM proactive_ledger WHERE idempotency_key=?", (idempotency_key,))
+
+    def recent_ledger(
+        self,
+        umo: str = "",
+        *,
+        limit: int = 20,
+        states: Iterable[str] | None = None,
+        since_ts: int = 0,
+    ) -> list[sqlite3.Row]:
+        sql = "SELECT * FROM proactive_ledger WHERE 1=1"
+        params: list[Any] = []
+        if umo:
+            sql += " AND umo=?"
+            params.append(umo)
+        if states:
+            st = list(states)
+            if st:
+                sql += " AND state IN (" + ",".join("?" for _ in st) + ")"
+                params.extend(st)
+        if since_ts:
+            sql += " AND created_at>=?"
+            params.append(int(since_ts))
+        sql += " ORDER BY created_at DESC, id DESC LIMIT ?"
+        params.append(int(limit))
+        return self._query(sql, params)
+
+    def count_ledger(
+        self,
+        umo: str = "",
+        *,
+        since_ts: int = 0,
+        states: Iterable[str] | None = None,
+    ) -> int:
+        sql = "SELECT COUNT(*) AS c FROM proactive_ledger WHERE 1=1"
+        params: list[Any] = []
+        if umo:
+            sql += " AND umo=?"
+            params.append(umo)
+        if since_ts:
+            sql += " AND created_at>=?"
+            params.append(int(since_ts))
+        if states:
+            st = list(states)
+            if st:
+                sql += " AND state IN (" + ",".join("?" for _ in st) + ")"
+                params.extend(st)
+        row = self._one(sql, params)
+        return int(row["c"]) if row else 0
+
+    def failed_ledger_count(self, since_ts: int = 0) -> int:
+        return self.count_ledger("", since_ts=since_ts, states=("failed", "unknown"))
+
+    def add_candidate(
+        self,
+        umo: str,
+        *,
+        kind: str = "",
+        payload: dict[str, Any] | None = None,
+        due_at: int = 0,
+        status: str = "pending",
+    ) -> int:
+        cur = self._exec(
+            "INSERT INTO proactive_candidates(umo, kind, payload_json, due_at, status) VALUES(?,?,?,?,?)",
+            (umo, kind, json.dumps(payload or {}, ensure_ascii=False), int(due_at), status),
+        )
+        return int(cur.lastrowid or 0)
+
+    def list_candidates(self, umo: str = "", status: str = "pending", limit: int = 50) -> list[sqlite3.Row]:
+        if umo:
+            return self._query(
+                "SELECT * FROM proactive_candidates WHERE umo=? AND status=? ORDER BY due_at ASC, id ASC LIMIT ?",
+                (umo, status, int(limit)),
+            )
+        return self._query(
+            "SELECT * FROM proactive_candidates WHERE status=? ORDER BY due_at ASC, id ASC LIMIT ?",
+            (status, int(limit)),
+        )
+
+    def update_candidate(self, candidate_id: int, status: str) -> None:
+        self._exec("UPDATE proactive_candidates SET status=? WHERE id=?", (status, int(candidate_id)))
+
+    def get_group_state(self, umo: str) -> sqlite3.Row | None:
+        return self._one("SELECT * FROM group_state WHERE umo=?", (umo,))
+
+    def save_group_state(self, umo: str, **fields: Any) -> None:
+        row = self.get_group_state(umo)
+        if row is None:
+            self._exec(
+                "INSERT INTO group_state(umo, last_message_at, last_bot_at, flow_until, ignored_streak, "
+                "topic_last_at, icebreak_last_at, meta_json) VALUES(?,?,?,?,?,?,?,?)",
+                (
+                    umo,
+                    int(fields.get("last_message_at", 0)),
+                    int(fields.get("last_bot_at", 0)),
+                    int(fields.get("flow_until", 0)),
+                    int(fields.get("ignored_streak", 0)),
+                    int(fields.get("topic_last_at", 0)),
+                    int(fields.get("icebreak_last_at", 0)),
+                    json.dumps(fields.get("meta", {}), ensure_ascii=False),
+                ),
+            )
+            return
+        sets: list[str] = []
+        params: list[Any] = []
+        for col in (
+            "last_message_at",
+            "last_bot_at",
+            "flow_until",
+            "ignored_streak",
+            "topic_last_at",
+            "icebreak_last_at",
+        ):
+            if col in fields:
+                sets.append(f"{col}=?")
+                params.append(int(fields[col]))
+        if "meta" in fields:
+            sets.append("meta_json=?")
+            params.append(json.dumps(fields["meta"], ensure_ascii=False))
+        if not sets:
+            return
+        params.append(umo)
+        self._exec(f"UPDATE group_state SET {', '.join(sets)} WHERE umo=?", params)
+
+    def list_group_states(self, limit: int = 100) -> list[sqlite3.Row]:
+        return self._query("SELECT * FROM group_state ORDER BY last_message_at DESC LIMIT ?", (int(limit),))
+
     # ------------------------------------------------------------------ 维护
     def checkpoint(self) -> None:
         try:

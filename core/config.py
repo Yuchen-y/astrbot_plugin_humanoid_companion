@@ -54,6 +54,9 @@ ENUMS: dict[str, tuple[str, ...]] = {
     "retrieval_mode": ("auto", "keyword", "embedding"),
     "recall_gate_mode": ("auto", "on", "off"),
     "core_llm_management_mode": ("explicit_only", "auto"),
+    # M3 主动消息
+    "generate_mode": ("wake", "direct", "simulated"),
+    "wake_history_mode": ("strip", "inworld", "keep"),
 }
 
 # 数值范围约束
@@ -76,6 +79,86 @@ RANGES: dict[str, tuple[float, float]] = {
     "llm_daily_call_budget": (0, 100000),
     "inject_token_budget": (100, 100000),
     "mood_log_max_entries": (0, 10000),
+    # M3 主动消息
+    "activity_level": (0, 100),
+    "heartbeat_min_minutes": (1, 1440),
+    "heartbeat_max_minutes": (1, 1440),
+    "urge_refill_hours": (0.1, 72),
+    "recent_talk_minutes": (0, 1440),
+    "min_gap_minutes": (0, 10080),
+    "hard_gap_minutes": (0, 10080),
+    "max_gap_minutes": (1, 43200),
+    "gap_jitter_low": (0.0, 10.0),
+    "gap_jitter_high": (0.0, 20.0),
+    "hourly_sends_cap": (0, 1000),
+    "daily_sends_cap": (0, 10000),
+    "user_cooldown_minutes": (0, 10080),
+    "max_sends_per_round": (1, 50),
+    "batch_send_concurrency": (1, 20),
+    "reply_window_hours": (1, 72),
+    "silent_giveup_days": (0, 365),
+    "quiet_start": (0, 23),
+    "quiet_end": (0, 23),
+    "greeting_morning_start": (0, 23),
+    "greeting_morning_end": (0, 24),
+    "greeting_midday_start": (0, 23),
+    "greeting_midday_end": (0, 24),
+    "greeting_night_start": (0, 23),
+    "greeting_night_end": (0, 24),
+    "probe_after_minutes": (1, 1440),
+    "followup_after_minutes": (1, 1440),
+    "followup_max_minutes": (1, 10080),
+    "followup_cooldown_minutes": (0, 10080),
+    "continue_after_minutes": (1, 1440),
+    "continue_window_hours": (1, 168),
+    "impulse_daily_max": (0, 100),
+    "impulse_cooldown_minutes": (0, 10080),
+    "loop_min_hours": (0.1, 168),
+    "loop_max_hours": (0.1, 720),
+    "closer_after_hours": (0, 168),
+    "closing_guard_window_seconds": (0, 86400),
+    "special_care_min_affection": (0, 100),
+    "special_care_min_turns": (0, 100000),
+    "special_care_min_messages": (0, 100000),
+    "special_care_gap_minutes": (0, 10080),
+    "special_care_daily_cap": (0, 1000),
+    "special_care_hourly_cap": (0, 1000),
+    "intimacy_affection_min": (0, 100),
+    "intimacy_libido_rise": (0.0, 100.0),
+    "intimacy_cooldown_hours": (0, 720),
+    "gate_energy_floor": (0, 100),
+    "skip_cooldown_minutes": (0, 1440),
+    "remedy_retry_attempts": (0, 5),
+    "anchor_repeat_cooldown_hours": (0.0, 168.0),
+    "max_message_length": (10, 2000),
+    "part_interval_min_seconds": (0.0, 60.0),
+    "part_interval_max_seconds": (0.0, 120.0),
+    "context_inject_count": (0, 100),
+    "topic_memory_count": (0, 100),
+    "group_air_gap_seconds": (0, 3600),
+    "flow_window_minutes": (1, 120),
+    "flow_min_gap_seconds": (0, 3600),
+    "flow_hold_seconds": (0, 3600),
+    "flow_max_replies_per_window": (0, 50),
+    "flow_hourly_cap": (0, 1000),
+    "flow_ignored_exit": (0, 100),
+    "group_silence_followup_after_minutes": (1, 1440),
+    "group_idle_hours": (0.1, 168),
+    "icebreak_daily_cap": (0, 100),
+    "group_topic_gap_hours": (0.1, 168),
+    "group_topic_daily_cap": (0, 100),
+    "group_topic_max_segments": (1, 10),
+    "group_daily_total_cap": (0, 10000),
+    "group_proactive_gap_seconds": (0, 86400),
+    "group_cross_bot_gap_seconds": (0, 86400),
+    "group_event_dedup_hours": (0.0, 168.0),
+    "group_topic_dedup_hours": (0.0, 168.0),
+    "group_message_retention_days": (0, 365),
+    "group_closeout_window_seconds": (0, 86400),
+    "group_closeout_threshold": (0, 100),
+    "group_closeout_cooldown_seconds": (0, 86400),
+    "group_ref_sample_size": (0, 500),
+    "group_ref_prompt_count": (0, 100),
 }
 
 # 预设：相对内部默认值的覆盖
@@ -89,6 +172,10 @@ PRESETS: dict[str, dict[str, Any]] = {
         "jargon_enabled": False,
         "style_learning_enabled": False,
         "weather_enabled": False,
+        "proactive_enabled": False,
+        "group_proactive_enabled": False,
+        "group_flow_enabled": False,
+        "activity_level": 20,
     },
     "high": {
         "mood_use_llm_for_delta": True,
@@ -97,6 +184,10 @@ PRESETS: dict[str, dict[str, Any]] = {
         "jargon_enabled": True,
         "style_learning_enabled": True,
         "weather_enabled": True,
+        "proactive_enabled": True,
+        "group_proactive_enabled": True,
+        "group_flow_enabled": True,
+        "activity_level": 65,
     },
 }
 
@@ -291,7 +382,8 @@ class Config:
 
     # ------------------------------------------------------------------ 写入
     def set(self, key: str, value: Any, persist: bool = True) -> None:
-        if persist:
+        if persist and self._raw is not None:
+            self._overrides.pop(key, None)
             self._raw_set(key, value)
         else:
             self._overrides[key] = value

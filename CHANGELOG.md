@@ -3,6 +3,37 @@
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的预发布节奏：
 M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`。
 
+## 1.0.0-beta.3 — M3：主动消息与群聊（2026-12-25）
+
+### 新增
+
+- **主动消息子系统**（`proactive/` 新包，约 2.9k 行）：`UrgeManager`（冲动积分）、`CandidateBuilder`（17 种意图候选）、`GuardChain`（闸门链）、`Delivery`（投递/账本/历史写回）、`GroupManager`（群状态）、`ProactiveEngine`（心跳、tick、wake/direct/simulated 三模式、校验与补救重试、诊断）。
+- **冲动与节奏**：冲动按活跃度/好感/心情回填（`FIRE_THRESHOLD=2.10`，上限 4.0，最多补 6 小时，近期聊过/安静时段减速）；`heartbeat_min_minutes`/`heartbeat_max_minutes` 心跳；`min_gap_minutes`/`hard_gap_minutes`/`user_cooldown_minutes`；`hourly_sends_cap`/`daily_sends_cap`/`max_sends_per_round`/`batch_send_concurrency`；安静时段 `quiet_start`–`quiet_end`、夜间睡眠、精力下限 `gate_energy_floor`、静默放弃 `silent_giveup_days`；失败熔断（10 分钟内失败 ≥2 → `BREAKER_OPEN`）。
+- **候选与意图**：greeting/followup/continue/impulse/loop/closer/promise/intimacy/share/check_in/special_care/warm_small + 群聊 group_flow/group_silence_followup/group_icebreak/group_topic/group_closeout/group_warm；`PRIORITY` 排序与 `intent` 过滤。
+- **生成模式**：`generate_mode=wake`（`wake_main_agent` 全管道：`on_llm_request` 注入 `【主动消息任务】` 临时块 → `on_llm_response` 校验/改写响应 → `after_message_sent` 清理合成 user 消息并写回记忆）、`direct`（`Provider.chat` + `send_burst` + 手动写历史）、`simulated`（只记账）。
+- **校验与分条**：`verify_text`（空/纯标点/纯动作/意图泄露/模板/括号不成对/超长/与最近发送重复）；`split_burst`（`min_chars=26`、最多 4 段、间隔 `part_interval_*`）；`remedy_retry_enabled`/`remedy_retry_attempts` 补救重试。
+- **投递账本**：`proactive_ledger`（`pending/delivered/failed/unknown`，幂等键、`store_message_text`、`persist_proactive_history`）；`record_sent/record_failure/record_skipped` 写 `last_proactive:{umo}`（原因码/闸门/文本）；`events(kind="proactive")` 与关系 `last_proactive_at`。
+- **群聊**：`group_proactive_enabled`（默认关）为总开关；flow/icebreak/topic/silence_followup/closeout 五类群聊行为；`group_targets`、`group_proactive_gap_seconds`、`group_cross_bot_gap_seconds`、`group_event_dedup_hours`、`group_topic_dedup_hours`、`group_message_retention_days`、`group_ref_*`；`group_state.meta.recent` 缓存群消息并按保留期清理。
+- **诊断与命令**：`/companion proactive [status|on|off|trigger|preview|budget]`、`/companion group [status|on|off|list]`、`/companion history import [--dry-run]`、`/companion debug on|off`；`/companion why` 解释 `last_proactive` 原因码与闸门；普通轮 `hint_block`（`【此刻的念头】`，优先级 13）。
+- **配置**：新增 E 组 130 项（`_conf_schema.json` 共 525 项 = 518 键 + 7 分组头）；`core/config.py` 新增枚举 `generate_mode`、`wake_history_mode` 与约 80 项范围校验；`PRESETS` 的 low/high 补充主动消息项。
+- **数据层**：`core/db.py` 新增 `add_ledger/update_ledger/get_ledger/find_ledger_by_key/recent_ledger/count_ledger/failed_ledger_count`、`add_candidate/list_candidates/update_candidate`、`get_group_state/save_group_state/list_group_states`。
+- **错误码**：`VERIFY_EMPTY/VERIFY_TOO_LONG/VERIFY_TEMPLATE/VERIFY_REPEAT/VERIFY_INTENT_LEAK/VERIFY_UNBALANCED/VERIFY_ACTION_ONLY/GENERATE_FAILED/WAKE_FAILED/ALREADY_PENDING/LOW_URGE/BREAKER_OPEN/SILENT_GIVEUP`（均带中文解释）。
+- **文档与测试**：新增 `docs/M3_PROACTIVE.md`；README 增补「主动消息与群聊（M3）」章节；`tests/test_proactive.py`（26 例）；全套 **212 passed**。
+
+### 修复
+
+- `core/config.py` `Config.set(..., persist=True)` 在无底层配置对象（`raw is None`）时会静默丢失写入 → 改为回退到内存覆盖表，使测试/无宿主环境下配置写入生效。
+- `proactive/guards.py` `check_scope` 群聊判定改为以 `group_proactive_enabled` 为总开关（原先任一子开关开启即视为允许）。
+- `proactive/candidates.py` 问候时段判断改用 `clock.as_dt(now).hour`（`Clock.hour()` 无参数）。
+- `proactive/delivery.py` `record_failure` 在无预设账本（校验失败/wake 失败）时补写一条 `failed` 账本，便于 `/companion why` 与熔断计数。
+
+### 说明 / 已知限制
+
+- Web 面板、桥接 API、导出导入预设（M4）尚未实现；`bridge_enabled`/`external_api_*`/`panel_*` 保留未启用。
+- `wake` 模式依赖 AstrBot 4.30.4 的 `wake_main_agent`；低版本可改 `generate_mode=direct`。
+- 群聊主动默认关闭；群聊收口/参考库为轻量实现。
+- 仅验证 `aiocqhttp` 平台。
+
 ## 1.0.0-beta.2 — M2：跨会话记忆（2026-12-25）
 
 ### 新增

@@ -39,6 +39,10 @@ HELP_TEXT = """【伴侣插件命令】
 /companion memory decay [--dry-run]  记忆衰减与归档（管理员）
 /companion memory backup       备份记忆数据库（管理员）
 /companion memory kg [list|add <主语> <关系> <宾语>|clear]  知识图谱（默认关；管理员）
+/companion proactive [status|on|off|trigger|preview|budget|explain]  主动消息（管理员）
+/companion group [status|on|off|list]  群聊主动状态（管理员）
+/companion history import [--dry-run]  导入宿主历史会话（同 memory import-history）
+/companion debug on|off        开关调试日志（管理员）
 /companion help                本帮助"""
 
 STATE_FIELDS = {
@@ -172,6 +176,14 @@ class CompanionCommands:
                 return self.cmd_config(event, rest)
             if cmd == "memory":
                 return await self.cmd_memory(event, rest)
+            if cmd in ("proactive", "主动"):
+                return await self.cmd_proactive(event, rest)
+            if cmd in ("group", "群聊"):
+                return self.cmd_group(event, rest)
+            if cmd == "history":
+                return await self.cmd_history(event, rest)
+            if cmd == "debug":
+                return self.cmd_debug(event, rest)
             return f"未知子命令：{cmd}\n\n{HELP_TEXT}"
         except Exception as exc:
             logger.warning("命令执行失败 %s: %s", cmd, exc, exc_info=True)
@@ -666,4 +678,137 @@ class CompanionCommands:
         return (
             "用法：/companion memory <stats|search|list|explain|core|forget|import-history|decay|backup|why>\n"
             "示例：/companion memory search 生日；/companion memory list 20"
+        )
+
+    # ------------------------------------------------------------------ proactive（M3）
+    async def cmd_proactive(self, event: Any, rest: list[str]) -> str:
+        eng = getattr(self.plugin, "proactive", None)
+        if eng is None:
+            return "主动消息引擎不可用（插件未就绪）。"
+        umo = _umo(event)
+        uid = _sender_id(event)
+        is_group = _is_group(event)
+        sub = (rest[0].lower() if rest else "status")
+        if sub in ("status", "状态", "why", "explain"):
+            return eng.explain(umo)
+        if sub in ("on", "off", "pause", "resume", "暂停", "恢复"):
+            if not self._is_admin(event):
+                return "没有权限：proactive 开关需要管理员。"
+            paused = sub in ("off", "pause", "暂停")
+            eng.pause(umo if not is_group else "", paused)
+            return "已暂停主动消息。" if paused else "已恢复主动消息。"
+        if sub in ("preview", "预览"):
+            if not self._is_admin(event):
+                return "没有权限：proactive preview 需要管理员。"
+            res = await eng.try_once(
+                umo, user_id=uid, role_id=self.config.role_for(uid), is_group=is_group,
+                force=True, manual=True,
+            )
+            if res.get("ok"):
+                return f"【主动消息预览】\n{res.get('text') or res.get('detail') or ''}"
+            return f"【主动消息预览】不会发送：{explain_detail(str(res.get('code') or ''), str(res.get('detail') or ''))}"
+        if sub in ("trigger", "触发"):
+            if not self._is_admin(event):
+                return "没有权限：proactive trigger 需要管理员。"
+            ok, why = eng.guards.can_trigger(event)
+            if not ok:
+                return f"没有权限：{why}"
+            res = await eng.try_once(
+                umo, user_id=uid, role_id=self.config.role_for(uid), is_group=is_group,
+                force=True, manual=True,
+            )
+            if res.get("ok"):
+                return f"已触发主动消息（{res.get('via') or 'direct'}）：{res.get('text') or res.get('detail') or ''}"
+            return f"触发失败：{explain_detail(str(res.get('code') or ''), str(res.get('detail') or ''))}"
+        if sub in ("budget", "额度"):
+            try:
+                row = self.db.get_budget(umo)
+            except Exception:
+                row = None
+            if row is None:
+                return "【主动消息额度】尚无发送记录。"
+            return (
+                f"【主动消息额度】{umo}\n"
+                f"小时键 {row['hour_key']}：已发 {row['count']}\n"
+                f"日键 {row['day_key']}：上限 {self.config.get_int('daily_sends_cap', 30)}；小时上限 {self.config.get_int('hourly_sends_cap', 16)}"
+            )
+        return "用法：/companion proactive [status|on|off|trigger|preview|budget]"
+
+    def cmd_group(self, event: Any, rest: list[str]) -> str:
+        eng = getattr(self.plugin, "proactive", None)
+        if eng is None:
+            return "主动消息引擎不可用（插件未就绪）。"
+        sub = (rest[0].lower() if rest else "status")
+        umo = _umo(event)
+        if sub in ("status", "状态"):
+            lines = ["【群聊主动状态】"]
+            lines.append(
+                f"群聊主动总开关：{'开' if self.config.get_bool('group_proactive_enabled', False) else '关'}"
+                f"；群聊允许：{'开' if self.config.get_bool('allow_group_chat', True) else '关'}"
+            )
+            lines.append(
+                f"flow={'开' if self.config.get_bool('group_flow_enabled', True) else '关'}"
+                f" icebreak={'开' if self.config.get_bool('group_icebreak_enabled', True) else '关'}"
+                f" topic={'开' if self.config.get_bool('group_topic_enabled', True) else '关'}"
+                f" closeout={'开' if self.config.get_bool('group_closeout_enabled', True) else '关'}"
+            )
+            try:
+                st = eng.group.state(umo) if "GroupMessage" in umo else {}
+                if st:
+                    lines.append(
+                        f"本群：最近消息 {st.get('last_message_at') or '-'}，最近发言 {st.get('last_bot_at') or '-'}，"
+                        f"被忽略 {st.get('ignored_streak') or 0} 次"
+                    )
+            except Exception:
+                pass
+            return "\n".join(lines)
+        if not self._is_admin(event):
+            return "没有权限：group 开关需要管理员。"
+        if sub in ("on", "off", "开", "关"):
+            self.config.set("group_proactive_enabled", sub in ("on", "开"))
+            self.config.save()
+            return f"已{'开启' if sub in ('on', '开') else '关闭'}群聊主动消息（group_proactive_enabled）。"
+        if sub in ("list", "列表"):
+            groups = eng.group.list_groups()
+            if not groups:
+                return "暂无群聊记录。"
+            lines = ["【群聊列表】"]
+            for g in groups[:20]:
+                lines.append(f"· {g.get('umo')}（最近消息 {g.get('last_message_at') or '-'}）")
+            return "\n".join(lines)
+        return "用法：/companion group [status|on|off|list]"
+
+    async def cmd_history(self, event: Any, rest: list[str]) -> str:
+        sub = (rest[0].lower() if rest else "import")
+        if sub not in ("import", "导入"):
+            return "用法：/companion history import [--dry-run]"
+        if not self._is_admin(event):
+            return "没有权限：history import 需要管理员。"
+        if self.plugin.memory is None:
+            return "记忆服务不可用。"
+        dry = "--dry-run" in rest or "预演" in rest
+        res = await self.plugin.memory.history.run("default", dry_run=dry, umo=_umo(event))
+        if not res.get("ok"):
+            return f"历史导入失败：{res.get('detail') or res.get('code') or '未知原因'}"
+        return (
+            f"历史导入{'（预演）' if dry else ''}完成：会话 {res.get('sessions', 0)}，"
+            f"事件 {res.get('events', 0)}，跳过 {res.get('skipped', 0)}"
+        )
+
+    def cmd_debug(self, event: Any, rest: list[str]) -> str:
+        if not self._is_admin(event):
+            return "没有权限：debug 需要管理员。"
+        sub = (rest[0].lower() if rest else "status")
+        if sub in ("on", "off", "开", "关"):
+            on = sub in ("on", "开")
+            self.config.set("injection_debug_log", on)
+            self.config.set("log_injection", on)
+            self.config.set("log_proactive", on)
+            self.config.save()
+            return f"已{'开启' if on else '关闭'}调试日志（injection_debug_log/log_injection/log_proactive）。"
+        return (
+            f"调试日志：injection_debug_log={self.config.get_bool('injection_debug_log', False)}，"
+            f"log_injection={self.config.get_bool('log_injection', False)}，"
+            f"log_proactive={self.config.get_bool('log_proactive', False)}\n"
+            "用法：/companion debug on|off"
         )

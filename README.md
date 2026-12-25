@@ -1,19 +1,19 @@
 # astrbot_plugin_humanoid_companion（拟人陪伴）
 
-AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆，按阶段扩展主动消息。当前版本 **1.0.0-beta.2（M2）**。
+AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊。当前版本 **1.0.0-beta.3（M3）**。
 
-> 设计文档：[docs/DESIGN.md](docs/DESIGN.md)；变更记录：[CHANGELOG.md](CHANGELOG.md)
+> 设计文档：[docs/DESIGN.md](docs/DESIGN.md)；记忆方案：[docs/M2_MEMORY.md](docs/M2_MEMORY.md)；主动消息：[docs/M3_PROACTIVE.md](docs/M3_PROACTIVE.md)；变更记录：[CHANGELOG.md](CHANGELOG.md)
 
 ## 阶段路线
 
 | 阶段 | 版本 | 内容 | 状态 |
 | --- | --- | --- | --- |
 | M1 | `1.0.0-beta.1` | 插件骨架、角色卡/关系/情绪/精力/身体/日程/心理层、状态注入、命令组、lili_state 迁移 | ✅ 已完成 |
-| M2 | `1.0.0-beta.2` | 记忆子系统：跨会话记忆（跨群聊/群私互通/显式披露）、捕获/守卫/总结/断言/检索/注入/核心/人物卡/画像/未完成/维护/工具/历史导入/知识图谱（默认关） | ✅ 当前 |
-| M3 | `1.0.0-beta.3` | 主动消息与群聊（wake 驱动、意图/裁决/预算/节奏） | ⏳ 规划中 |
+| M2 | `1.0.0-beta.2` | 记忆子系统：跨会话记忆（跨群聊/群私互通/显式披露）、捕获/守卫/总结/断言/检索/注入/核心/人物卡/画像/未完成/维护/工具/历史导入/知识图谱（默认关） | ✅ 已完成 |
+| M3 | `1.0.0-beta.3` | 主动消息与群聊（冲动/候选/闸门/预算/节奏/校验/投递账本/wake 驱动/群聊 flow/icebreak/topic/诊断） | ✅ 当前 |
 | M4 | `1.0.0-beta.4` | Web 面板、桥接 API、导入导出、预设、发布文档 | ⏳ 规划中 |
 
-M2 已接入**记忆子系统**（`/companion memory ...` 可用）；`/companion proactive`、`/companion group`、`/companion history` 仍为 M3 占位。
+M3 已接入**主动消息与群聊**（`/companion proactive ...`、`/companion group ...`、`/companion debug on|off`、`/companion history import` 可用）；Web 面板与桥接 API 仍为 M4 规划。
 
 ## 环境要求
 
@@ -28,7 +28,7 @@ M2 已接入**记忆子系统**（`/companion memory ...` 可用）；`/companio
 
 1. 把本仓库放到 AstrBot 的 `data/plugins/astrbot_plugin_humanoid_companion/`（目录名须与 `metadata.yaml` 的 `name` 一致）。
 2. 在该 AstrBot 配置档案（profile）的插件白名单里加入 `astrbot_plugin_humanoid_companion`，或在 WebUI「插件」页启用。
-3. 重载/重启 AstrBot。控制台应出现：`[astrbot_plugin_humanoid_companion] 已加载（M1）：数据目录 ...`。
+3. 重载/重启 AstrBot。控制台应出现：`[astrbot_plugin_humanoid_companion] 已加载（M3）：数据目录 ...`。
 
 首次启用时 AstrBot 会按 `_conf_schema.json` 生成配置。**插件会把关键状态写入** `data/plugin_data/astrbot_plugin_humanoid_companion/`：
 
@@ -46,7 +46,7 @@ M2 已接入**记忆子系统**（`/companion memory ...` 可用）；`/companio
 - **布尔开关**（`enabled`、`allow_erotic_content`、`enable_lewdness`、`jargon_enabled`、`memory_cross_group_enabled` 等共 114 个内部默认为 `true` 的键）：schema 默认值先填为 `true`，这样在 WebUI 里关掉才会真正生效（否则 `false` 与空值无法区分）。其余类型（字符串/数字/列表/对象）默认值仍全部为空。
 - 等整个版本功能完成后再统一设置正式默认值，届时只需改 `_conf_schema.json` 与 `core/defaults.py` 的 `INTERNAL_DEFAULTS`。
 
-完整 388 个配置项见 `_conf_schema.json`，分组为：A 基础与模型（20）、B 角色与人设（61）、C 生活与状态（95）、D 记忆与知识（179）、F 注入与编排（19）、G 桥接/面板/日志（14）；E 主动消息（M3）尚未加入。
+完整 518 个配置项见 `_conf_schema.json`，分组为：A 基础与模型（20）、B 角色与人设（61）、C 生活与状态（95）、D 记忆与知识（179）、E 主动消息与群聊（130）、F 注入与编排（19）、G 桥接/面板/日志（14）。
 
 常用项：
 
@@ -70,6 +70,11 @@ M2 已接入**记忆子系统**（`/companion memory ...` 可用）；`/companio
 | `memory_cross_platform_enabled` | 跨平台记忆（默认关，仅同 role+platform 共享） | `false` |
 | `capture_group_mode` | 群聊捕获模式：`auto` / `always` / `keywords` / `off` | `auto` |
 | `inject_max_chars` / `inject_top_k` | 记忆注入硬上限（4000 字）/ 相关记忆条数 | 4000 / 8 |
+| `proactive_enabled` / `allow_private_chat` / `allow_group_chat` | 主动消息总开关 / 私聊允许 / 群聊允许 | `true` / `true` / `true` |
+| `group_proactive_enabled` | 群聊主动总开关（默认关） | `false` |
+| `generate_mode` / `wake_history_mode` | 生成模式（wake/direct/simulated）/ wake 历史处理 | `wake` / `strip` |
+| `activity_level` / `min_gap_minutes` / `hourly_sends_cap` / `daily_sends_cap` | 活跃度 / 最小间隔 / 每小时上限 / 每日上限 | 42 / 20 / 16 / 30 |
+| `quiet_start` / `quiet_end` | 安静时段（跨天） | 23 / 7 |
 
 ## 命令
 
@@ -79,7 +84,7 @@ M2 已接入**记忆子系统**（`/companion memory ...` 可用）；`/companio
 | --- | --- |
 | `/companion`、`/companion help` | 帮助 |
 | `/companion status` | 角色/关系/身体/日程/NSFW 模块/注入概览 |
-| `/companion why` | 上次注入诊断：token、块列表、丢弃项；`last_proactive`（M3 前为占位） |
+| `/companion why` | 上次注入诊断：token、块列表、丢弃项；`last_proactive`（主动消息上次原因码与闸门） |
 | `/companion state`、`state set <字段> <值>` | 查看/设置关系数值（affinity、trust、mood、lewdness、depravity、energy 等） |
 | `/companion schedule` | 今日日程与当前/下一时段 |
 | `/companion persona show`、`persona edit <字段> <内容>`、`persona reload` | 查看/修改/重载角色卡 |
@@ -96,7 +101,10 @@ M2 已接入**记忆子系统**（`/companion memory ...` 可用）；`/companio
 | `/companion memory import-history [--dry-run]` | 导入宿主历史会话（管理员） |
 | `/companion memory decay [--dry-run]` / `backup` | 衰减与归档 / 备份记忆数据库（管理员） |
 | `/companion memory kg [list\|add <主语> <关系> <宾语>\|clear]` | 知识图谱（默认关；管理员） |
-| `/companion proactive`、`group`、`history` | 占位（M3 接入） |
+| `/companion proactive [status\|on\|off\|trigger\|preview\|budget]` | 主动消息状态/暂停/手动触发/预览/额度 |
+| `/companion group [status\|on\|off\|list]` | 群聊主动开关与群状态（on/off 需管理员） |
+| `/companion history import [--dry-run]` | 导入宿主历史会话（管理员） |
+| `/companion debug on\|off` | 切换注入/主动消息调试日志（管理员） |
 
 群聊中修改类命令需要管理员权限（`admin_ids` 非空时按名单；否则按 AstrBot 管理员；私聊默认视为管理员）。
 
@@ -157,6 +165,23 @@ M2 已接入**记忆子系统**（`/companion memory ...` 可用）；`/companio
 - 所有钩子 fail-open：插件未就绪或报错时只记日志，不影响正常聊天。
 - 流式输出（`streaming_response`）下不依赖 `on_decorating_result`；注入在请求构造阶段完成，对流式/非流式都生效。
 
+## 主动消息与群聊（M3）
+
+完整说明：[docs/M3_PROACTIVE.md](docs/M3_PROACTIVE.md)。
+
+- **触发**：心跳（`heartbeat_min_minutes`–`heartbeat_max_minutes`）定时 `tick`；私聊按**冲动**（urge，随时间按活跃度/好感/心情回填，阈值 `2.10`，发送后扣减）+ **候选由头**（问候/追话/接话/突然想起/未完成话题/回访/收尾/特别关心/亲密/分享/查岗）触发；群聊按群状态触发（flow/icebreak/topic/silence_followup/closeout）。
+- **闸门**（`proactive/guards.py`）：总开关 → 暂停 → 私聊/群聊允许 → 安静时段（`quiet_start`–`quiet_end`）→ 夜间睡眠 → 精力下限 → 冷却（`user_cooldown_minutes`）→ 间隔（`hard_gap_minutes`/`min_gap_minutes`）→ 预算（`hourly_sends_cap`/`daily_sends_cap`）与熔断（10 分钟内失败 ≥2 → `BREAKER_OPEN`）→ 静默放弃（`silent_giveup_days`/`no_reply_streak`）。每次被拦都会写 `last_proactive:{umo}`（原因码 + 闸门），`/companion why` 可读。
+- **生成模式** `generate_mode`：
+  - `wake`（默认）：`wake_main_agent` 走完整主代理管道；`on_llm_request` 注入 `【主动消息任务】` 临时块（`_no_save`，不写历史）；`on_llm_response` 校验并在需要时改写 `resp.result_chain`/`completion_text`；`after_message_sent` 清理合成 user 消息（`wake_history_mode=strip`）并写回记忆；
+  - `direct`：`Provider.chat` 生成 → 校验 → `send_burst` → 手动写历史；
+  - `simulated`：只记账不发送（`simulated_message_enabled` 可强制）。
+- **校验与补救**：`verify_text` 检查空/纯标点/纯动作/意图泄露/模板句/括号不成对/超长/与最近发送重复（相似度 ≥0.72）；失败按 `remedy_retry_enabled`/`remedy_retry_attempts` 重试。
+- **投递账本**：`proactive_ledger`（`pending → delivered/failed/unknown`，幂等键防重）；`store_message_text=false` 时不保存正文；`persist_proactive_history=false` 时不写回会话历史。
+- **群聊**：`group_proactive_enabled` 默认关（群聊主动总开关，且需 `allow_group_chat`）；`group_flow_*`、`group_icebreak_*`、`group_topic_*`、`group_silence_followup_*`、`group_closeout_*`、`group_targets`、`group_proactive_gap_seconds`、`group_cross_bot_gap_seconds`、`group_message_retention_days` 等 E 组配置；群消息缓存在 `group_state.meta.recent`（按保留期清理）。
+- **普通轮提示**：冲动接近阈值时在普通轮注入 `【此刻的念头】`（`proactive_hint`，最低优先级 13）。
+- **诊断**：`/companion proactive status|on|off|trigger|preview|budget`、`/companion group status|on|off|list`、`/companion debug on|off`、`/companion why`。
+- **接口**：`ProactiveEngine.try_once/tick/on_wake_request/on_wake_response/after_wake_sent/hint_block/explain/status`、`GuardChain`、`UrgeManager`、`CandidateBuilder`、`Delivery`、`GroupManager`。
+
 ## 测试
 
 ```bash
@@ -164,12 +189,13 @@ M2 已接入**记忆子系统**（`/companion memory ...` 可用）；`/companio
 TZ=Asia/Shanghai python -m pytest tests/ -q
 ```
 
-当前：`186 passed`（`tests/test_core.py`、`tests/test_roleplay.py`、`tests/test_memory.py`、`tests/test_integration.py`）。测试覆盖配置空默认/校验、时钟、数据库、去重与文本工具；角色卡/关系/情绪/身体/日程/心理层/主人/群聊风格/输入状态/更新器；记忆受众/可见性/披露/守卫/分类/存储/写入/总结/检索/注入/核心/人物卡/维护/历史导入/服务/知识图谱；注入构造器、插件钩子、命令组、lili_state 迁移、记忆钩子与命令。
+当前：`212 passed`（`tests/test_core.py`、`tests/test_roleplay.py`、`tests/test_memory.py`、`tests/test_proactive.py`、`tests/test_integration.py`）。测试覆盖配置空默认/校验、时钟、数据库、去重与文本工具；角色卡/关系/情绪/身体/日程/心理层/主人/群聊风格/输入状态/更新器；记忆受众/可见性/披露/守卫/分类/存储/写入/总结/检索/注入/核心/人物卡/维护/历史导入/服务/知识图谱；主动消息冲动/校验/分条/闸门/候选/群状态/投递/引擎/wake 钩子/命令；注入构造器、插件钩子、命令组、lili_state 迁移、记忆钩子与命令。
 
-## 已知限制（M2）
+## 已知限制（M3）
 
-- 主动消息与群聊（M3）尚未实现：`/companion proactive|group|history` 为占位；`why` 的 `last_proactive` 显示"暂无记录（M3 功能）"。
-- Web 面板、对外 HTTP/MCP 记忆接口（M4）尚未实现；`external_api_*` 配置保留未启用。
+- Web 面板、对外 HTTP/桥接 API（M4）尚未实现；`bridge_enabled`、`external_api_*`、`panel_*` 配置保留未启用。
+- 主动消息 `wake` 模式依赖宿主 `wake_main_agent`（AstrBot 4.30.4 已实测）；低版本可改 `generate_mode="direct"`。
+- 群聊主动默认关闭；群聊收口/参考库为轻量实现，未做跨机器人协调（仅 `group_cross_bot_gap_seconds` 节流）。
 - 知识图谱仅最小实现（默认关），不做实体消歧/多跳推理。
 - embedding / rerank 依赖宿主 provider；未配置时自动退回关键词检索。
 - 记忆总结、画像更新、情绪 LLM 更新需要可用的 LLM provider；不可用时只走规则/模板路径。
