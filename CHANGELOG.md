@@ -1,7 +1,22 @@
 # Changelog
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的预发布节奏：
-M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`。
+M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`。
+
+## 1.0.0-beta.9 — Web 界面美化 + 模型下拉「未选择」+ Embedding/Rerank 说明（2026-12-25）
+
+### 改进
+
+- **Web 面板整体美化**（`views/panel/index.html`）：渐变顶栏 + 毛玻璃页签、统计卡片（开关状态带颜色/圆点）、斑马悬浮表格 + 表头吸顶、配置项卡片化（悬停高亮、修改行高亮「已修改」、顶部工具条吸顶、已修改计数与「撤销修改」）、加载动画、空态/错误提示条、徽标（受众/敏感度/投递状态/自检结果）、Toast 成功/失败配色、窄屏响应式；搜索框回车即查、分组下拉切换即查。
+- **模型下拉默认项改为「未选择」**：首项文本由「（自动 / 跟随当前：xxx）」改为 `未选择`，下方说明「未选择 = 跟随 AstrBot 当前对话模型（<当前对话模型>）」；Embedding/Rerank 键同理显示「未选择 = 用 AstrBot 已接入的第一个 … 模型」。
+- **未接入的模型类型也保留下拉框**：AstrBot 没接入 Embedding / Rerank 时不再回退成文本输入，而是下拉框只有「未选择」（若当前配置已有值则保留为「当前值，未在已接入列表」选项），并提示「AstrBot 当前未接入 …，接入后此处会自动出现」。仅在完全取不到 AstrBot 上下文（`providers.available=false`，如脱离宿主打开）时才回退为输入框。
+- **Embedding / Rerank 模型说明**：`_conf_schema.json` 更新 `embedding_provider_id`、`memory_embedding_provider_id`、`rerank_provider_id`、`memory_rerank_provider_id`、`llm_provider_id`、`llm_fallback_provider_id`、`life/memory/proactive_llm_provider_id`、`retrieval_mode`、`retrieval_embedding_enabled`、`retrieval_rerank_enabled` 的中文说明与提示（面板配置页直接显示）；README 新增「模型选择说明（对话模型 / Embedding / Rerank）」表。
+- **让基础模型键真正生效**：`Provider.chat` 现在按「子系统覆盖 → `llm_provider_id`（后台任务模型）→ AstrBot 当前对话模型」解析，并在主模型失败/不可用时用 `llm_fallback_provider_id` 再试一轮；`Retriever` 的 embedding/rerank 选择也改为「`memory_*` 覆盖项 → `embedding_provider_id` / `rerank_provider_id` → AstrBot 已接入的第一个模型」。
+
+### 测试
+
+- 更新 `test_panel_view_html_renders_description_and_provider_select`（默认项 `未选择`、始终下拉）；新增 `test_provider_base_and_fallback_model_ids_wired`、`test_retrieval_embedding_and_rerank_base_keys`。
+- 全套 231 passed。
 
 ## 1.0.0-beta.8 — 配置页中文说明 + 模型下拉（2026-12-25）
 

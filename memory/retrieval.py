@@ -287,7 +287,8 @@ class Retriever:
     def _embedding_provider(self) -> Any:
         if self.context is None:
             return None
-        pid = self._str("memory_embedding_provider_id", "")
+        # 覆盖项 → 基础项（embedding_provider_id）→ 首个已接入 Embedding 模型
+        pid = self._str("memory_embedding_provider_id", "") or self._str("embedding_provider_id", "")
         try:
             getter = getattr(self.context, "get_all_embedding_providers", None)
             if callable(getter):
@@ -371,7 +372,8 @@ class Retriever:
     def _rerank_provider(self) -> Any:
         if self.context is None:
             return None
-        pid = self._str("memory_rerank_provider_id", "")
+        # 覆盖项 → 基础项（rerank_provider_id）→ 首个已接入 Rerank 模型
+        pid = self._str("memory_rerank_provider_id", "") or self._str("rerank_provider_id", "")
         try:
             getter = getattr(self.context, "get_all_rerank_providers", None)
             if callable(getter):

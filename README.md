@@ -1,6 +1,6 @@
 # astrbot_plugin_humanoid_companion（拟人陪伴）
 
-AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.8（M4 + 正式默认值 + 面板桥接修复 + 配置页中文说明与模型下拉）**。
+AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.9（M4 + 正式默认值 + 面板桥接修复 + 配置页中文说明与模型下拉 + 界面美化）**。
 
 > 设计文档：[docs/DESIGN.md](docs/DESIGN.md)；记忆方案：[docs/M2_MEMORY.md](docs/M2_MEMORY.md)；主动消息：[docs/M3_PROACTIVE.md](docs/M3_PROACTIVE.md)；面板与桥接：[docs/M4_PANEL_BRIDGE.md](docs/M4_PANEL_BRIDGE.md)；变更记录：[CHANGELOG.md](CHANGELOG.md)
 
@@ -15,7 +15,8 @@ AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪
 | 默认值 | `1.0.0-beta.5` | 统一设置 518 项正式默认值（按推荐值写入 schema 与 `INTERNAL_DEFAULTS`） | ✅ 已完成 |
 | 修复 | `1.0.0-beta.6` | Web 面板视图等待宿主桥接 SDK 就绪（`type="module"` + 轮询 + `bridge.ready()`） | ⚠️ 已被 beta.7 取代 |
 | 修复 | `1.0.0-beta.7` | 移除脚本内误写的 body 结束标签（宿主注入 bridge 标签时会插进 `<script>` 内导致整页 JS 变文本）；面板恢复正常渲染与配置 | ✅ 已完成 |
-| 优化 | `1.0.0-beta.8` | 配置页键名后显示中文说明（可搜中文）；模型/供应商配置改为 AstrBot 已接入模型的下拉选择（未接入时回退输入） | ✅ 当前 |
+| 优化 | `1.0.0-beta.8` | 配置页键名后显示中文说明（可搜中文）；模型/供应商配置改为 AstrBot 已接入模型的下拉选择（未接入时回退输入） | ✅ 已完成 |
+| 优化 | `1.0.0-beta.9` | Web 面板整体美化；模型下拉默认项改为「未选择」（实际调用跟随 AstrBot 当前对话模型）；Embedding / Rerank 模型说明；未接入的模型类型也保留下拉框 | ✅ 当前 |
 
 M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/companion export|import|bridge`、`/companion memory export`、AstrBot 插件页「拟人陪伴面板」可用）；M1–M4 全部完成。`1.0.0-beta.5` 按 `docs/DEFAULTS_REVIEW.md` 的推荐值统一设置全部 518 项默认值（`SCHEMA_DEFAULTS_FILLED = True`）。
 
@@ -78,6 +79,27 @@ M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/co
 | `generate_mode` / `wake_history_mode` | 生成模式（wake/direct/simulated）/ wake 历史处理 | `wake` / `strip` |
 | `activity_level` / `min_gap_minutes` / `hourly_sends_cap` / `daily_sends_cap` | 活跃度 / 最小间隔 / 每小时上限 / 每日上限 | 42 / 20 / 16 / 30 |
 | `quiet_start` / `quiet_end` | 安静时段（跨天） | 23 / 7 |
+
+### 模型选择说明（对话模型 / Embedding / Rerank）
+
+面板与 AstrBot 配置页里的模型项都是**下拉框**，选项来自 AstrBot 已接入的模型；首项是「**未选择**」，含义是「不指定，交给 AstrBot 自己决定」：
+
+| 配置键 | 是什么 | 「未选择」时实际怎么走 |
+| --- | --- | --- |
+| `llm_provider_id` | 后台任务模型（情绪、日程、心理、记忆总结、主动消息等非主对话调用） | 跟随 **AstrBot 当前对话模型**（`get_using_provider`） |
+| `llm_fallback_provider_id` | 备用模型 | 不回退（主模型失败就直接报错） |
+| `life_llm_provider_id` | 生活任务覆盖（情绪 / 日程 / 心理） | → `llm_provider_id` → AstrBot 当前对话模型 |
+| `memory_llm_provider_id` | 记忆任务覆盖（总结 / 画像 / 核心记忆整理） | → `llm_provider_id` → AstrBot 当前对话模型 |
+| `proactive_llm_provider_id` | 主动消息覆盖（`generate_mode=direct` 或补救重试时用） | → `llm_provider_id` → AstrBot 当前对话模型 |
+| `embedding_provider_id` | **Embedding 模型**：把文字转成一串数字（向量），用于按「意思相近」而不是「字面相同」找回记忆（例如「胃不舒服」能召回「胃炎」） | 用 AstrBot 已接入的第一个 Embedding 模型；没接入 → 记忆检索只用关键词（`memory_fts`） |
+| `memory_embedding_provider_id` | 记忆向量检索的 Embedding 模型覆盖项 | → `embedding_provider_id` → 第一个 Embedding 模型 → 无则只用关键词 |
+| `rerank_provider_id` | **Rerank 模型**：给「问题 × 候选记忆」逐对打分，把最相关的排到前面（向量/关键词召回之后的重排） | 用 AstrBot 已接入的第一个 Rerank 模型；没接入 → 不重排 |
+| `memory_rerank_provider_id` | 记忆检索重排的 Rerank 模型覆盖项 | → `rerank_provider_id` → 第一个 Rerank 模型 → 无则不重排 |
+
+- **主对话回复不用这些键**：用户发消息后的回复由 AstrBot 自己的对话模型生成，插件只做状态/记忆注入。
+- **Embedding / Rerank 不是必须的**：没接入时插件自动退回「关键词检索 + 不重排」，功能仍可用（`retrieval_mode=auto` 会自己选）。
+- 相关开关：`retrieval_embedding_enabled`、`retrieval_rerank_enabled`、`retrieval_mode`（`auto`/`keyword`/`embedding`）、`retrieval_embedding_weight`、`retrieval_embedding_top_k`、`retrieval_rerank_candidate_limit` 等。
+- 若 AstrBot 里某种模型一个都没接入（例如本机常见的没有 Embedding/Rerank），下拉框仍然显示「未选择」，并在下方提示「AstrBot 当前未接入…，接入后此处会自动出现」；接入后刷新即可选。
 
 ## 命令
 

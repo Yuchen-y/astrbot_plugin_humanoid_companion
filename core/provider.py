@@ -156,59 +156,74 @@ class Provider:
             except Exception as exc:
                 return LLMResult(ok=False, reason=LLM_FAILED, detail=f"{type(exc).__name__}: {exc}")
 
-        provider = self._resolve_provider(umo, provider_name)
-        if provider is None and provider_name:
+        # 子系统覆盖（provider_name）→ 后台任务模型（llm_provider_id）→ 当前会话模型
+        effective_name = provider_name or self.config.get_str("llm_provider_id").strip()
+        provider = self._resolve_provider(umo, effective_name)
+        if provider is None and effective_name:
             provider = self._resolve_provider(umo, "")
+        fallback_name = self.config.get_str("llm_fallback_provider_id").strip()
+        fallback = None
+        if fallback_name and fallback_name != effective_name:
+            fallback = self._resolve_provider(umo, fallback_name)
+        if provider is None:
+            provider, effective_name = fallback, fallback_name
+            fallback = None
         if provider is None:
             return LLMResult(ok=False, reason=NO_PROVIDER, detail="未找到可用的 LLM Provider")
 
         last_err = ""
-        for attempt in range(retries + 1):
-            try:
-                kwargs: dict[str, Any] = {
-                    "prompt": prompt,
-                    "system_prompt": system_prompt or None,
-                    "session_id": umo or None,
-                }
-                model = self._resolve_model(provider, provider_name)
-                if model:
-                    kwargs["model"] = model
-                if max_tokens and max_tokens > 0:
-                    kwargs["max_tokens"] = max_tokens
-                if temperature is not None:
-                    kwargs["temperature"] = temperature
-                resp = await asyncio.wait_for(provider.text_chat(**kwargs), timeout=timeout_s)
-                self._inc_calls()
-                text = ""
-                if isinstance(resp, str):
-                    text = resp
-                elif resp is not None:
-                    text = str(getattr(resp, "completion_text", "") or "")
-                usage: dict[str, Any] = {}
+        # 主模型失败（或未配置）时，用「备用模型 ID」再试一轮
+        for use_provider, use_name in ((provider, effective_name), (fallback, fallback_name)):
+            if use_provider is None:
+                continue
+            for attempt in range(retries + 1):
                 try:
-                    u = getattr(resp, "usage", None)
-                    if u is not None:
-                        for field_name in ("input_other", "input_cached", "output"):
-                            val = getattr(u, field_name, None)
-                            if val is not None:
-                                usage[field_name] = int(val)
-                except Exception:
-                    pass
-                if not text.strip():
-                    last_err = "模型返回为空"
-                    continue
-                return LLMResult(
-                    ok=True,
-                    text=text,
-                    usage=usage,
-                    raw=resp,
-                    latency_ms=int((time.time() - started) * 1000),
-                )
-            except asyncio.TimeoutError:
-                last_err = f"LLM 调用超时（{timeout_s:.0f}s）"
-            except Exception as exc:
-                last_err = f"{type(exc).__name__}: {exc}"
-                logger.debug("LLM 调用失败（第 %d 次）: %s", attempt + 1, exc)
+                    kwargs: dict[str, Any] = {
+                        "prompt": prompt,
+                        "system_prompt": system_prompt or None,
+                        "session_id": umo or None,
+                    }
+                    model = self._resolve_model(use_provider, use_name)
+                    if model:
+                        kwargs["model"] = model
+                    if max_tokens and max_tokens > 0:
+                        kwargs["max_tokens"] = max_tokens
+                    if temperature is not None:
+                        kwargs["temperature"] = temperature
+                    resp = await asyncio.wait_for(use_provider.text_chat(**kwargs), timeout=timeout_s)
+                    self._inc_calls()
+                    text = ""
+                    if isinstance(resp, str):
+                        text = resp
+                    elif resp is not None:
+                        text = str(getattr(resp, "completion_text", "") or "")
+                    usage: dict[str, Any] = {}
+                    try:
+                        u = getattr(resp, "usage", None)
+                        if u is not None:
+                            for field_name in ("input_other", "input_cached", "output"):
+                                val = getattr(u, field_name, None)
+                                if val is not None:
+                                    usage[field_name] = int(val)
+                    except Exception:
+                        pass
+                    if not text.strip():
+                        last_err = "模型返回为空"
+                        continue
+                    return LLMResult(
+                        ok=True,
+                        text=text,
+                        usage=usage,
+                        raw=resp,
+                        latency_ms=int((time.time() - started) * 1000),
+                    )
+                except asyncio.TimeoutError:
+                    last_err = f"LLM 调用超时（{timeout_s:.0f}s）"
+                except Exception as exc:
+                    last_err = f"{type(exc).__name__}: {exc}"
+                    logger.debug("LLM 调用失败（第 %d 次，provider=%s）: %s", attempt + 1, use_name or "current", exc)
+            if use_provider is provider and fallback is None:
+                break
         return LLMResult(
             ok=False,
             reason=LLM_TIMEOUT if "超时" in last_err else LLM_FAILED,

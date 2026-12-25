@@ -5,110 +5,403 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>拟人陪伴面板</title>
 <style>
-  :root { --bg:#0f1115; --panel:#171a21; --line:#262b36; --fg:#e6e9ef; --muted:#98a2b3; --accent:#5b8cff; --ok:#3fb950; --warn:#d29922; --err:#f85149; }
+  :root {
+    --bg: #0b0e14;
+    --bg2: #10141d;
+    --panel: #141925;
+    --panel2: #1a2030;
+    --line: #232b3b;
+    --line2: #2f394c;
+    --fg: #e9edf5;
+    --muted: #94a1b8;
+    --faint: #6a7588;
+    --accent: #6c8cff;
+    --accent2: #a06bff;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --err: #f87171;
+    --info: #38bdf8;
+    --radius: 14px;
+    --shadow: 0 10px 30px rgba(0, 0, 0, .35);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
   @media (prefers-color-scheme: light) {
-    :root { --bg:#f6f7f9; --panel:#ffffff; --line:#e3e6ec; --fg:#1b1f24; --muted:#5b6472; --accent:#2563eb; }
+    :root {
+      --bg: #f4f6fb;
+      --bg2: #ffffff;
+      --panel: #ffffff;
+      --panel2: #f3f5fb;
+      --line: #e2e7f1;
+      --line2: #cfd7e6;
+      --fg: #1a2030;
+      --muted: #5c6880;
+      --faint: #8792a8;
+      --accent: #3b63f6;
+      --accent2: #8b5cf6;
+      --ok: #059669;
+      --warn: #b45309;
+      --err: #dc2626;
+      --info: #0284c7;
+      --shadow: 0 8px 24px rgba(23, 35, 70, .10);
+    }
   }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; }
-  header { display:flex; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px solid var(--line); background:var(--panel); position:sticky; top:0; z-index:5; }
-  header h1 { font-size:16px; margin:0; font-weight:600; }
-  header .ver { color:var(--muted); font-size:12px; }
-  nav { display:flex; gap:6px; padding:10px 18px 0; flex-wrap:wrap; }
-  nav button { border:1px solid var(--line); background:var(--panel); color:var(--fg); padding:6px 12px; border-radius:8px; cursor:pointer; }
-  nav button.active { border-color:var(--accent); color:var(--accent); }
-  main { padding:16px 18px 40px; max-width:1200px; }
-  section { display:none; }
-  section.active { display:block; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:14px; }
-  .card h2 { font-size:14px; margin:0 0 10px; font-weight:600; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:10px; }
-  .kv { border:1px solid var(--line); border-radius:10px; padding:10px; }
-  .kv .k { color:var(--muted); font-size:12px; }
-  .kv .v { font-size:18px; font-weight:600; margin-top:2px; word-break:break-all; }
-  table { width:100%; border-collapse:collapse; font-size:13px; }
-  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; word-break:break-word; }
-  th { color:var(--muted); font-weight:500; }
-  input, select, textarea { background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px 8px; font:inherit; }
-  button.primary { background:var(--accent); border:none; color:#fff; padding:7px 14px; border-radius:8px; cursor:pointer; }
-  button.ghost { background:transparent; border:1px solid var(--line); color:var(--fg); padding:6px 10px; border-radius:8px; cursor:pointer; }
-  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
-  .badge { display:inline-block; padding:1px 7px; border-radius:999px; font-size:12px; border:1px solid var(--line); }
-  .ok { color:var(--ok); } .warn { color:var(--warn); } .err { color:var(--err); }
-  .muted { color:var(--muted); }
-  .toast { position:fixed; right:16px; bottom:16px; background:var(--panel); border:1px solid var(--line); padding:10px 14px; border-radius:10px; opacity:0; transition:opacity .2s; pointer-events:none; }
-  .toast.show { opacity:1; }
-  .cfg-item { display:grid; grid-template-columns:minmax(180px,1.2fr) minmax(120px,1fr) auto; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); }
-  .cfg-item .meta { color:var(--muted); font-size:12px; }
-  .cfg-name { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px; }
-  .cfg-key { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12px; color:var(--muted); }
-  .cfg-desc { font-weight:600; }
-  .cfg-hint { color:var(--muted); }
-  pre { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; overflow:auto; max-height:300px; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    color: var(--fg);
+    font: 14px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background:
+      radial-gradient(1100px 520px at 8% -12%, rgba(108, 140, 255, .16), transparent 60%),
+      radial-gradient(900px 480px at 100% -4%, rgba(160, 107, 255, .12), transparent 60%),
+      var(--bg);
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+  }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* ── 顶栏 ── */
+  header.topbar {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 14px;
+    padding: 12px 20px;
+    background: color-mix(in srgb, var(--bg) 78%, transparent);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .logo {
+    width: 36px; height: 36px; flex: none; border-radius: 11px;
+    display: grid; place-items: center;
+    font-weight: 700; font-size: 17px; color: #fff;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    box-shadow: 0 6px 16px rgba(108, 140, 255, .38);
+  }
+  .brand h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  .brand .sub { font-size: 11.5px; color: var(--faint); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .spacer { flex: 1; }
+  .ver {
+    font-family: var(--mono); font-size: 11.5px; color: var(--muted);
+    border: 1px solid var(--line); background: var(--panel);
+    padding: 2px 9px; border-radius: 999px; white-space: nowrap;
+  }
+  .ver:empty { display: none; }
+
+  /* ── 页签 ── */
+  nav.tabs {
+    position: sticky; top: 61px; z-index: 15;
+    display: flex; gap: 6px; flex-wrap: wrap;
+    padding: 10px 20px;
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--line);
+  }
+  nav.tabs button {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid transparent; background: transparent; color: var(--muted);
+    padding: 6px 13px; border-radius: 999px; cursor: pointer;
+    font: inherit; font-size: 13px; transition: all .16s ease;
+  }
+  nav.tabs button:hover { color: var(--fg); background: var(--panel); border-color: var(--line); }
+  nav.tabs button.active {
+    color: #fff; border-color: transparent;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    box-shadow: 0 4px 14px rgba(108, 140, 255, .34);
+  }
+  nav.tabs button .ico { font-size: 13px; opacity: .9; }
+
+  /* ── 主区域 ── */
+  main { padding: 18px 20px 56px; max-width: 1240px; margin: 0 auto; }
+  section { display: none; animation: fade .18s ease; }
+  section.active { display: block; }
+  @keyframes fade { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px 16px 14px;
+    margin-bottom: 14px;
+    box-shadow: var(--shadow);
+  }
+  .card h2 {
+    font-size: 13.5px; margin: 0 0 12px; font-weight: 650;
+    display: flex; align-items: center; gap: 8px; letter-spacing: .2px;
+  }
+  .card h2::before {
+    content: ""; width: 3px; height: 14px; border-radius: 2px;
+    background: linear-gradient(180deg, var(--accent), var(--accent2));
+  }
+  .card h2 .count { font-weight: 500; color: var(--faint); font-size: 12px; }
+
+  /* ── 概览卡片 ── */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+  .kv {
+    position: relative; overflow: hidden;
+    border: 1px solid var(--line); border-radius: 12px;
+    padding: 11px 12px; background: var(--panel2);
+    transition: transform .14s ease, border-color .14s ease;
+  }
+  .kv:hover { transform: translateY(-1px); border-color: var(--line2); }
+  .kv .k { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 6px; }
+  .kv .v { font-size: 19px; font-weight: 650; margin-top: 3px; word-break: break-all; line-height: 1.25; }
+  .kv .v.small { font-size: 14px; font-weight: 600; }
+  .kv.on { border-color: color-mix(in srgb, var(--ok) 42%, var(--line)); }
+  .kv.on .v { color: var(--ok); }
+  .kv.off .v { color: var(--faint); }
+  .kv.off { opacity: .86; }
+  .kv .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); display: inline-block; }
+  .kv.on .dot { background: var(--ok); box-shadow: 0 0 8px color-mix(in srgb, var(--ok) 70%, transparent); }
+  .kv.off .dot { background: var(--faint); }
+
+  /* ── 表格 ── */
+  .table-wrap { border: 1px solid var(--line); border-radius: 12px; overflow: auto; background: var(--panel2); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead th {
+    position: sticky; top: 0; z-index: 1;
+    background: var(--panel2);
+    color: var(--muted); font-weight: 550; font-size: 12px;
+    text-align: left; padding: 9px 11px; white-space: nowrap;
+    border-bottom: 1px solid var(--line);
+  }
+  tbody td { padding: 8px 11px; border-bottom: 1px solid var(--line); vertical-align: top; word-break: break-word; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .empty { padding: 22px 10px; text-align: center; color: var(--faint); font-size: 13px; }
+  .empty .big { display: block; font-size: 20px; margin-bottom: 4px; opacity: .7; }
+
+  /* ── 表单控件 ── */
+  input, select, textarea {
+    background: var(--bg2); color: var(--fg);
+    border: 1px solid var(--line2); border-radius: 10px;
+    padding: 7px 10px; font: inherit; font-size: 13px;
+    outline: none; transition: border-color .14s ease, box-shadow .14s ease;
+    max-width: 100%;
+  }
+  input:focus, select:focus, textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  select { cursor: pointer; }
+  input[type="number"] { font-family: var(--mono); }
+  button.primary {
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border: none; color: #fff; padding: 7px 15px; border-radius: 10px;
+    cursor: pointer; font: inherit; font-size: 13px; font-weight: 550;
+    box-shadow: 0 4px 14px rgba(108, 140, 255, .30);
+    transition: filter .14s ease, transform .14s ease;
+  }
+  button.primary:hover { filter: brightness(1.08); }
+  button.primary:active { transform: translateY(1px); }
+  button.primary:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; filter: none; }
+  button.ghost {
+    background: var(--panel); border: 1px solid var(--line2); color: var(--fg);
+    padding: 7px 12px; border-radius: 10px; cursor: pointer; font: inherit; font-size: 13px;
+    transition: border-color .14s ease, background .14s ease;
+  }
+  button.ghost:hover { border-color: var(--accent); background: var(--panel2); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .row .grow { flex: 1; min-width: 180px; }
+
+  /* ── 徽标与状态色 ── */
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 2px 9px; border-radius: 999px; font-size: 12px;
+    border: 1px solid var(--line2); background: var(--panel2); color: var(--muted);
+    white-space: nowrap;
+  }
+  .badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+  .badge.off { color: var(--faint); }
+  .badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+  .badge.err { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, var(--line)); background: color-mix(in srgb, var(--err) 10%, transparent); }
+  .badge.info { color: var(--info); border-color: color-mix(in srgb, var(--info) 40%, var(--line)); background: color-mix(in srgb, var(--info) 10%, transparent); }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); } .info { color: var(--info); }
+  .muted { color: var(--muted); } .faint { color: var(--faint); }
+  .mono { font-family: var(--mono); font-size: 12px; }
+
+  /* ── 配置页 ── */
+  .toolbar {
+    position: sticky; top: 113px; z-index: 10;
+    display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+    padding: 10px; margin: -4px -4px 10px;
+    background: color-mix(in srgb, var(--panel) 92%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--line); border-radius: 12px;
+  }
+  .toolbar .spacer { flex: 1; }
+  .dirty-pill { font-size: 12px; color: var(--warn); display: none; }
+  .dirty-pill.show { display: inline-flex; align-items: center; gap: 5px; }
+  .cfg-item {
+    display: grid;
+    grid-template-columns: minmax(240px, 1.35fr) minmax(160px, 1fr) minmax(80px, auto);
+    gap: 12px; align-items: start;
+    padding: 11px 12px;
+    border: 1px solid transparent; border-bottom-color: var(--line);
+    border-radius: 10px;
+    transition: background .14s ease, border-color .14s ease;
+  }
+  .cfg-item:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+  .cfg-item.dirty {
+    background: color-mix(in srgb, var(--warn) 8%, transparent);
+    border-color: color-mix(in srgb, var(--warn) 38%, var(--line));
+  }
+  .cfg-item.dirty .cfg-key::after {
+    content: "已修改"; margin-left: 7px; font-family: inherit;
+    font-size: 11px; color: var(--warn);
+    border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
+    padding: 0 6px; border-radius: 999px; vertical-align: 1px;
+  }
+  .cfg-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px; }
+  .cfg-key { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .cfg-desc { font-weight: 600; font-size: 13.5px; }
+  .cfg-meta { color: var(--faint); font-size: 11.5px; margin-top: 3px; line-height: 1.5; }
+  .cfg-hint { color: var(--muted); }
+  .cfg-note { color: var(--faint); font-size: 11.5px; margin-top: 4px; line-height: 1.45; }
+  .cfg-note.strong { color: var(--info); }
+  .cfg-default { color: var(--faint); font-size: 11.5px; font-family: var(--mono); padding-top: 8px; text-align: right; word-break: break-all; }
+  .cfg-input { display: flex; flex-direction: column; gap: 2px; }
+  .cfg-input select, .cfg-input input { width: 100%; }
+
+  /* ── 提示条 / 空态 / 加载 ── */
+  .notice {
+    border-radius: 11px; padding: 10px 12px; font-size: 13px;
+    border: 1px solid var(--line); background: var(--panel2); margin-bottom: 10px;
+    display: flex; gap: 8px; align-items: flex-start;
+  }
+  .notice.warn { border-color: color-mix(in srgb, var(--warn) 42%, var(--line)); background: color-mix(in srgb, var(--warn) 9%, transparent); color: var(--warn); }
+  .notice.err { border-color: color-mix(in srgb, var(--err) 42%, var(--line)); background: color-mix(in srgb, var(--err) 9%, transparent); color: var(--err); }
+  .notice.info { border-color: color-mix(in srgb, var(--info) 42%, var(--line)); background: color-mix(in srgb, var(--info) 9%, transparent); color: var(--info); }
+  .spinner {
+    width: 15px; height: 15px; border-radius: 50%;
+    border: 2px solid var(--line2); border-top-color: var(--accent);
+    display: inline-block; vertical-align: -2px; margin-right: 6px;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .toast {
+    position: fixed; right: 18px; bottom: 18px; z-index: 50;
+    background: var(--panel); color: var(--fg);
+    border: 1px solid var(--line2); border-radius: 12px;
+    padding: 10px 14px; box-shadow: var(--shadow);
+    opacity: 0; transform: translateY(8px); pointer-events: none;
+    transition: opacity .2s ease, transform .2s ease; font-size: 13px;
+    max-width: min(420px, 80vw);
+  }
+  .toast.show { opacity: 1; transform: none; }
+  .toast.err { border-color: color-mix(in srgb, var(--err) 55%, var(--line)); color: var(--err); }
+  .toast.ok { border-color: color-mix(in srgb, var(--ok) 55%, var(--line)); color: var(--ok); }
+
+  footer.foot { text-align: center; color: var(--faint); font-size: 11.5px; padding: 6px 0 18px; }
+
+  @media (max-width: 820px) {
+    header.topbar { padding: 10px 12px; }
+    .brand .sub { display: none; }
+    nav.tabs { top: 57px; padding: 8px 12px; overflow-x: auto; flex-wrap: nowrap; }
+    main { padding: 12px 12px 44px; }
+    .toolbar { top: 105px; }
+    .cfg-item { grid-template-columns: 1fr; gap: 6px; }
+    .cfg-default { text-align: left; padding-top: 0; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>拟人陪伴面板</h1>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">伴</div>
+    <div>
+      <h1>拟人陪伴面板</h1>
+      <div class="sub">状态 · 记忆 · 主动消息 · 配置 · 迁移与自检</div>
+    </div>
+  </div>
   <span class="ver" id="ver"></span>
-  <span style="flex:1"></span>
-  <button class="ghost" id="refresh">刷新</button>
+  <span class="spacer"></span>
+  <button class="ghost" id="refresh" title="重新加载当前页签">↻ 刷新</button>
 </header>
-<nav id="tabs">
-  <button data-tab="overview" class="active">概览</button>
-  <button data-tab="memories">记忆</button>
-  <button data-tab="proactive">主动消息</button>
-  <button data-tab="config">配置</button>
-  <button data-tab="transfer">迁移与备份</button>
-  <button data-tab="diagnostics">自检</button>
+<nav id="tabs" class="tabs">
+  <button data-tab="overview" class="active"><span class="ico">◈</span>概览</button>
+  <button data-tab="memories"><span class="ico">▤</span>记忆</button>
+  <button data-tab="proactive"><span class="ico">✉</span>主动消息</button>
+  <button data-tab="config"><span class="ico">⚙</span>配置</button>
+  <button data-tab="transfer"><span class="ico">⇅</span>迁移与备份</button>
+  <button data-tab="diagnostics"><span class="ico">✓</span>自检</button>
 </nav>
 <main>
-  <section id="tab-overview" class="active"><div class="card"><h2>概览</h2><div id="overview-body" class="muted">加载中…</div></div></section>
+  <section id="tab-overview" class="active">
+    <div class="card">
+      <h2>概览</h2>
+      <div id="overview-body" class="muted"><span class="spinner"></span>加载中…</div>
+    </div>
+  </section>
   <section id="tab-memories">
     <div class="card">
       <h2>记忆</h2>
       <div class="row">
-        <input id="mem-query" placeholder="搜索记忆（关键字）" style="min-width:220px" />
-        <input id="mem-limit" type="number" value="20" min="1" max="200" style="width:80px" />
+        <input id="mem-query" class="grow" placeholder="搜索记忆（关键字，回车查询）" />
+        <input id="mem-limit" type="number" value="20" min="1" max="200" style="width:84px" title="返回条数" />
         <button class="primary" id="mem-load">查询</button>
       </div>
-      <div id="mem-body" class="muted">加载中…</div>
+      <div id="mem-body" class="muted"><span class="spinner"></span>加载中…</div>
     </div>
-    <div class="card"><h2>核心记忆</h2><div id="core-body" class="muted"></div></div>
-    <div class="card"><h2>未完成话题</h2><div id="loop-body" class="muted"></div></div>
-    <div class="card"><h2>人物</h2><div id="people-body" class="muted"></div></div>
+    <div class="card">
+      <h2>核心记忆</h2>
+      <div id="core-body" class="muted">加载中…</div>
+    </div>
+    <div class="card">
+      <h2>未完成话题</h2>
+      <div id="loop-body" class="muted">加载中…</div>
+    </div>
+    <div class="card">
+      <h2>人物</h2>
+      <div id="people-body" class="muted">加载中…</div>
+    </div>
   </section>
   <section id="tab-proactive">
     <div class="card">
       <h2>主动消息</h2>
       <div class="row">
-        <input id="pro-umo" placeholder="会话 umo（可选）" style="min-width:260px" />
+        <input id="pro-umo" class="grow" placeholder="会话 umo（可选，如 aiocqhttp:FriendMessage:12345）" />
         <button class="primary" id="pro-load">刷新</button>
         <button class="ghost" id="pro-pause">全部暂停</button>
         <button class="ghost" id="pro-resume">全部恢复</button>
       </div>
-      <div id="pro-body" class="muted">加载中…</div>
+      <div id="pro-body" class="muted"><span class="spinner"></span>加载中…</div>
     </div>
   </section>
   <section id="tab-config">
     <div class="card">
-      <h2>配置</h2>
-      <div class="row">
+      <h2>配置 <span class="count" id="cfg-count"></span></h2>
+      <div class="toolbar">
         <select id="cfg-group"><option value="">全部分组</option></select>
-        <input id="cfg-search" placeholder="搜索键名" style="min-width:200px" />
-        <button class="primary" id="cfg-load">查询</button>
+        <input id="cfg-search" class="grow" placeholder="搜索键名 / 中文说明 / 提示（回车查询）" />
+        <button class="ghost" id="cfg-load">查询</button>
+        <span class="spacer"></span>
+        <span class="dirty-pill" id="cfg-dirty"></span>
+        <button class="ghost" id="cfg-reset">撤销修改</button>
         <button class="primary" id="cfg-save">保存修改</button>
       </div>
-      <div id="cfg-issues" class="muted"></div>
-      <div id="cfg-body" class="muted">加载中…</div>
+      <div id="cfg-issues"></div>
+      <div id="cfg-body" class="muted"><span class="spinner"></span>加载中…</div>
     </div>
   </section>
   <section id="tab-transfer">
-    <div class="card"><h2>导出与备份</h2><div id="transfer-body" class="muted">加载中…</div></div>
+    <div class="card">
+      <h2>导出与备份</h2>
+      <div id="transfer-body" class="muted"><span class="spinner"></span>加载中…</div>
+    </div>
   </section>
   <section id="tab-diagnostics">
-    <div class="card"><h2>自检</h2><div id="diag-body" class="muted">加载中…</div></div>
+    <div class="card">
+      <h2>自检</h2>
+      <div id="diag-body" class="muted"><span class="spinner"></span>加载中…</div>
+    </div>
   </section>
+  <footer class="foot">数据仅保存在本机插件数据目录 · 拟人陪伴插件</footer>
 </main>
 <div class="toast" id="toast"></div>
 <script type="module">
@@ -130,11 +423,12 @@
   const bridge = await waitForBridge(8000);
   const $ = (id) => document.getElementById(id);
   const state = { cfgItems: [], cfgDirty: {}, providers: {} };
+  const KIND_LABEL = { chat: "对话模型", embedding: "Embedding 模型", rerank: "Rerank 模型" };
 
-  function toast(msg, isErr) {
+  function toast(msg, isErr, isOk) {
     const el = $("toast");
     el.textContent = msg;
-    el.className = "toast show" + (isErr ? " err" : "");
+    el.className = "toast show" + (isErr ? " err" : isOk ? " ok" : "");
     setTimeout(() => { el.className = "toast"; }, 2600);
   }
   function esc(v) {
@@ -151,11 +445,25 @@
     if (!bridge) throw new Error("未在 AstrBot 面板中打开");
     return await bridge.apiPost(ep(path), body || {});
   }
-  function table(headers, rows) {
-    if (!rows || !rows.length) return '<div class="muted">暂无数据</div>';
-    return "<table><thead><tr>" + headers.map((h) => "<th>" + esc(h) + "</th>").join("") + "</tr></thead><tbody>" +
-      rows.map((r) => "<tr>" + r.map((c) => "<td>" + c + "</td>").join("") + "</tr>").join("") + "</tbody></table>";
+  function fmtTime(sec) {
+    if (!sec) return '<span class="faint">—</span>';
+    try { return esc(new Date(sec * 1000).toLocaleString()); } catch (e) { return esc(sec); }
   }
+  function badge(text, kind) {
+    return '<span class="badge' + (kind ? " " + kind : "") + '">' + esc(text) + "</span>";
+  }
+  function emptyBox(text) {
+    return '<div class="empty"><span class="big">◌</span>' + esc(text || "暂无数据") + "</div>";
+  }
+  function table(headers, rows) {
+    if (!rows || !rows.length) return emptyBox("暂无数据");
+    return '<div class="table-wrap"><table><thead><tr>' + headers.map((h) => "<th>" + esc(h) + "</th>").join("") +
+      "</tr></thead><tbody>" +
+      rows.map((r) => "<tr>" + r.map((c) => "<td>" + c + "</td>").join("") + "</tr>").join("") +
+      "</tbody></table></div>";
+  }
+  function loadingBox() { return '<span class="spinner"></span>加载中…'; }
+  function errBox(e) { return '<div class="notice err">加载失败：' + esc((e && e.message) || e) + "</div>"; }
 
   // tabs
   $("tabs").addEventListener("click", (ev) => {
@@ -175,107 +483,160 @@
     else if (name === "diagnostics") loadDiagnostics();
   }
 
+  // ── 概览 ──
+  function switchTile(label, on) {
+    return '<div class="kv ' + (on ? "on" : "off") + '"><div class="k"><span class="dot"></span>' + esc(label) +
+      '</div><div class="v">' + (on ? "已开启" : "未开启") + "</div></div>";
+  }
   async function loadOverview() {
     const box = $("overview-body");
+    box.innerHTML = loadingBox();
     try {
       const d = await apiGet("/panel/overview");
       $("ver").textContent = d.version ? "v" + d.version : "";
-      if (d.panel_enabled === false) { box.innerHTML = '<div class="warn">面板已在配置中关闭（panel_enabled=false），API 仍可用。</div>'; return; }
+      if (d.panel_enabled === false) {
+        box.innerHTML = '<div class="notice warn">面板已在配置中关闭（panel_enabled=false），API 仍可用。</div>';
+        return;
+      }
       const sw = d.switches || {};
       const rels = (d.relations || []).map((r) => [
         esc(r.user_id), esc(r.affinity), esc(r.trust), esc(r.intimacy), esc(r.mood), esc(r.energy), esc(r.social_energy), esc(r.relation_stage)
       ]);
       const mem = d.memory || {};
+      const store = mem.store || {};
       box.innerHTML =
         '<div class="grid">' +
-        '<div class="kv"><div class="k">角色</div><div class="v">' + esc(d.role_id) + "</div></div>" +
-        '<div class="kv"><div class="k">记忆条数</div><div class="v">' + esc((mem.store || {}).memories_active ?? "-") + "</div></div>" +
-        '<div class="kv"><div class="k">主动消息</div><div class="v">' + (sw.proactive_enabled ? "开" : "关") + "</div></div>" +
-        '<div class="kv"><div class="k">群聊主动</div><div class="v">' + (sw.group_proactive_enabled ? "开" : "关") + "</div></div>" +
-        '<div class="kv"><div class="k">跨群记忆</div><div class="v">' + (sw.memory_cross_group_enabled ? "开" : "关") + "</div></div>" +
-        '<div class="kv"><div class="k">群私互通</div><div class="v">' + (sw.memory_cross_private_group_enabled ? "开" : "关") + "</div></div>" +
-        '<div class="kv"><div class="k">显式披露</div><div class="v">' + (sw.private_disclosure_enabled ? "开" : "关") + "</div></div>" +
-        '<div class="kv"><div class="k">桥接</div><div class="v">' + (sw.bridge_enabled ? "开" : "关") + "</div></div>" +
-        "</div><h2 style='margin-top:16px'>关系</h2>" +
+        '<div class="kv"><div class="k">角色</div><div class="v small">' + esc(d.role_id) + "</div></div>" +
+        '<div class="kv"><div class="k">记忆条数</div><div class="v">' + esc(store.memories_active != null ? store.memories_active : "-") + "</div></div>" +
+        '<div class="kv"><div class="k">事件 / 总结</div><div class="v small">' + esc(store.events != null ? store.events : "-") + " / " + esc(store.summaries != null ? store.summaries : "-") + "</div></div>" +
+        switchTile("主动消息", sw.proactive_enabled) +
+        switchTile("群聊主动", sw.group_proactive_enabled) +
+        switchTile("跨群记忆", sw.memory_cross_group_enabled) +
+        switchTile("群私互通", sw.memory_cross_private_group_enabled) +
+        switchTile("显式披露", sw.private_disclosure_enabled) +
+        switchTile("桥接 API", sw.bridge_enabled) +
+        "</div>" +
+        '<h2 style="margin-top:18px">关系</h2>' +
         table(["用户", "好感", "信任", "亲密", "心情", "精力", "社交", "阶段"], rels);
     } catch (e) {
-      box.innerHTML = '<div class="err">加载失败：' + esc(e.message || e) + "</div>";
+      box.innerHTML = errBox(e);
     }
   }
 
+  // ── 记忆 ──
   async function loadMemories() {
     const box = $("mem-body");
+    box.innerHTML = loadingBox();
     try {
       const q = $("mem-query").value.trim();
       const limit = parseInt($("mem-limit").value || "20", 10);
       const d = await apiGet("/panel/memories", { query: q, limit: limit });
-      if (d.error) { box.innerHTML = '<div class="err">' + esc(d.error) + "</div>"; return; }
+      if (d.error) { box.innerHTML = '<div class="notice err">' + esc(d.error) + "</div>"; return; }
       const rows = (d.items || []).map((m) => [
-        esc(m.id), esc(m.content), esc(m.kind), esc(m.audience), esc(m.sensitivity),
-        esc(m.cross_scene_safe ? "是" : "否"), esc(m.origin_channel), esc(m.merged_count), esc(m.recall_count)
+        '<span class="mono">' + esc(m.id) + "</span>",
+        esc(m.content),
+        badge(m.kind || "-"),
+        badge(m.audience || "-", m.audience === "private" ? "warn" : ""),
+        badge(m.sensitivity || "-", m.sensitivity === "secret" ? "err" : m.sensitivity === "private" ? "warn" : ""),
+        m.cross_scene_safe ? '<span class="ok">是</span>' : '<span class="faint">否</span>',
+        esc(m.origin_channel),
+        esc(m.merged_count),
+        esc(m.recall_count)
       ]);
-      box.innerHTML = '<div class="muted">共 ' + esc(d.count) + " 条</div>" +
+      box.innerHTML = '<div class="row"><span class="badge info">共 ' + esc(d.count) + " 条</span></div>" +
         table(["ID", "内容", "类型", "受众", "敏感度", "跨场景安全", "来源", "合并", "召回"], rows);
       $("core-body").innerHTML = table(["ID", "标签", "内容", "用户", "显著度", "置顶"],
-        (d.core_blocks || []).map((b) => [esc(b.id), esc(b.label), esc(b.content), esc(b.user_id), esc(b.salience), b.pinned ? "是" : "否"]));
+        (d.core_blocks || []).map((b) => [
+          '<span class="mono">' + esc(b.id) + "</span>", badge(b.label || "-"), esc(b.content), esc(b.user_id), esc(b.salience),
+          b.pinned ? badge("置顶", "info") : '<span class="faint">否</span>'
+        ]));
       $("loop-body").innerHTML = table(["ID", "话题", "类型", "到期", "状态"],
-        (d.open_loops || []).map((o) => [esc(o.id), esc(o.topic), esc(o.kind), o.due_at ? new Date(o.due_at * 1000).toLocaleString() : "", esc(o.status)]));
+        (d.open_loops || []).map((o) => [
+          '<span class="mono">' + esc(o.id) + "</span>", esc(o.topic), badge(o.kind || "-"), fmtTime(o.due_at),
+          badge(o.status || "-", o.status === "open" ? "info" : "")
+        ]));
       $("people-body").innerHTML = table(["用户", "昵称", "简介", "置信度", "证据数"],
         (d.people || []).map((p) => [esc(p.user_id), esc(p.nickname), esc(p.summary), esc(p.confidence), esc(p.evidence_count)]));
     } catch (e) {
-      box.innerHTML = '<div class="err">加载失败：' + esc(e.message || e) + "</div>";
+      box.innerHTML = errBox(e);
     }
   }
 
+  // ── 主动消息 ──
+  function ledgerBadge(state) {
+    const k = state === "delivered" ? "ok" : state === "failed" ? "err" : state === "unknown" ? "warn" : "info";
+    return badge(state || "-", k);
+  }
   async function loadProactive() {
     const box = $("pro-body");
+    box.innerHTML = loadingBox();
     try {
       const umo = $("pro-umo").value.trim();
       const d = await apiGet("/panel/proactive", { umo: umo, limit: 30 });
-      if (d.error) { box.innerHTML = '<div class="err">' + esc(d.error) + "</div>"; return; }
+      if (d.error) { box.innerHTML = '<div class="notice err">' + esc(d.error) + "</div>"; return; }
       const rows = (d.ledger || []).map((r) => [
-        esc(r.id), esc(r.umo), esc(r.kind), esc(r.intent), esc(r.state), esc(r.text),
-        r.sent_at ? new Date(r.sent_at * 1000).toLocaleString() : "", esc(r.error || "")
+        '<span class="mono">' + esc(r.id) + "</span>", esc(r.umo), badge(r.kind || "-"), esc(r.intent),
+        ledgerBadge(r.state), esc(r.text), fmtTime(r.sent_at), esc(r.error || "")
       ]);
       const groups = (d.groups || []).map((g) => [
-        esc(g.umo), g.last_message_at ? new Date(g.last_message_at * 1000).toLocaleString() : "",
-        g.last_bot_at ? new Date(g.last_bot_at * 1000).toLocaleString() : "", esc(g.ignored_streak)
+        esc(g.umo), fmtTime(g.last_message_at), fmtTime(g.last_bot_at),
+        g.ignored_streak ? badge(g.ignored_streak, "warn") : esc(g.ignored_streak)
       ]);
       box.innerHTML =
-        '<div class="row"><span class="badge">总开关：' + (d.enabled ? "开" : "关") + '</span>' +
-        '<span class="badge">全局暂停：' + (d.paused_all ? "是" : "否") + "</span>" +
-        (umo ? '<span class="badge">该会话暂停：' + (d.paused ? "是" : "否") + "</span>" : "") +
+        '<div class="row">' +
+        badge("总开关：" + (d.enabled ? "开" : "关"), d.enabled ? "ok" : "off") +
+        badge("全局暂停：" + (d.paused_all ? "是" : "否"), d.paused_all ? "warn" : "ok") +
+        (umo ? badge("该会话暂停：" + (d.paused ? "是" : "否"), d.paused ? "warn" : "ok") : "") +
         "</div>" +
-        "<h2>投递账本</h2>" + table(["ID", "会话", "类型", "意图", "状态", "内容", "发送时间", "错误"], rows) +
-        "<h2 style='margin-top:14px'>群状态</h2>" + table(["群", "最近消息", "最近机器人", "被忽略次数"], groups);
+        '<h2>投递账本</h2>' + table(["ID", "会话", "类型", "意图", "状态", "内容", "发送时间", "错误"], rows) +
+        '<h2 style="margin-top:16px">群状态</h2>' + table(["群", "最近消息", "最近机器人", "被忽略次数"], groups);
     } catch (e) {
-      box.innerHTML = '<div class="err">加载失败：' + esc(e.message || e) + "</div>";
+      box.innerHTML = errBox(e);
     }
   }
 
+  // ── 配置 ──
+  function providerKindOf(item) {
+    if (item.provider_kind) return item.provider_kind;
+    const key = String(item.key || "");
+    if (!/provider_id$/.test(key)) return "";
+    if (key.indexOf("rerank") >= 0) return "rerank";
+    if (key.indexOf("embedding") >= 0) return "embedding";
+    return "chat";
+  }
+  function providerNote(kind) {
+    const cur = (state.providers && state.providers.current_chat) || "";
+    if (kind === "chat") return "未选择 = 跟随 AstrBot 当前对话模型" + (cur ? "（" + cur + "）" : "");
+    if (kind === "embedding") return "未选择 = 用 AstrBot 已接入的第一个 Embedding 模型；未接入则记忆检索只用关键词";
+    return "未选择 = 用 AstrBot 已接入的第一个 Rerank 模型；未接入则不做重排";
+  }
+  function providerInput(item, kind) {
+    const key = item.key;
+    const cur = String(item.value == null ? "" : item.value);
+    const list = (state.providers && state.providers[kind]) || [];
+    // 未检测到 AstrBot 模型列表（例如脱离宿主打开）时，保底可手填
+    if (state.providers && state.providers.available === false) {
+      return '<input class="cfg-' + esc(key) + '" data-key="' + esc(key) + '" value="' + esc(cur) +
+        '" placeholder="未选择（' + esc(KIND_LABEL[kind] || "模型") + ' ID）" />';
+    }
+    const opts = ['<option value=""' + (!cur ? " selected" : "") + ">未选择</option>"];
+    let found = false;
+    list.forEach((p) => {
+      const id = String(p.id || "");
+      if (id === cur) found = true;
+      opts.push('<option value="' + esc(id) + '"' + (id === cur ? " selected" : "") + ">" + esc(p.label || id) + "</option>");
+    });
+    if (cur && !found) opts.push('<option value="' + esc(cur) + '" selected>' + esc(cur) + "（当前值，未在已接入列表）</option>");
+    const note = providerNote(kind) + (list.length ? "" : "；AstrBot 当前未接入" + (KIND_LABEL[kind] || "该类型") + "，接入后此处会自动出现");
+    return '<select class="cfg-' + esc(key) + '" data-key="' + esc(key) + '">' + opts.join("") + "</select>" +
+      '<div class="cfg-note' + (list.length ? "" : " strong") + '">' + esc(note) + "</div>";
+  }
   function cfgInput(item) {
     const key = item.key;
     const val = item.value;
     const cls = "cfg-" + key;
-    // 模型 / 供应商配置：优先用后端给的 provider_kind，其次按键名推断
-    const kind = item.provider_kind || (/provider_id$/.test(key)
-      ? (key.indexOf("rerank") >= 0 ? "rerank" : key.indexOf("embedding") >= 0 ? "embedding" : "chat") : "");
-    if (kind) {
-      const list = (state.providers && state.providers[kind]) || [];
-      if (list.length) {
-        const cur = String(val == null ? "" : val);
-        const autoLabel = "（自动 / 跟随当前" + (kind === "chat" && state.providers.current_chat ? "：" + state.providers.current_chat : "") + "）";
-        const opts = ['<option value=""' + (!cur ? " selected" : "") + ">" + esc(autoLabel) + "</option>"];
-        let found = false;
-        list.forEach((p) => {
-          const id = String(p.id || "");
-          if (id === cur) found = true;
-          opts.push('<option value="' + esc(id) + '"' + (id === cur ? " selected" : "") + ">" + esc(p.label || id) + "</option>");
-        });
-        if (cur && !found) opts.push('<option value="' + esc(cur) + '" selected>' + esc(cur) + "（当前值）</option>");
-        return '<select class="' + cls + '" data-key="' + esc(key) + '">' + opts.join("") + "</select>";
-      }
-    }
+    const kind = providerKindOf(item);
+    if (kind) return providerInput(item, kind);
     if (item.enum) {
       return '<select class="' + cls + '" data-key="' + esc(key) + '">' +
         item.enum.map((o) => '<option value="' + esc(o) + '"' + (String(o) === String(val) ? " selected" : "") + ">" + esc(o) + "</option>").join("") +
@@ -283,20 +644,57 @@
     }
     if (item.type === "bool") {
       return '<select class="' + cls + '" data-key="' + esc(key) + '">' +
-        '<option value="true"' + (val ? " selected" : "") + ">true</option>" +
-        '<option value="false"' + (!val ? " selected" : "") + ">false</option></select>";
+        '<option value="true"' + (val ? " selected" : "") + ">开启 (true)</option>" +
+        '<option value="false"' + (!val ? " selected" : "") + ">关闭 (false)</option></select>";
     }
     if (item.type === "list" || item.type === "object" || item.type === "dict") {
       return '<input class="' + cls + '" data-key="' + esc(key) + '" value="' + esc(JSON.stringify(val)) + '" />';
     }
     return '<input class="' + cls + '" data-key="' + esc(key) + '" value="' + esc(val == null ? "" : val) + '" />';
   }
-
+  function updateDirtyPill() {
+    const n = Object.keys(state.cfgDirty).length;
+    const pill = $("cfg-dirty");
+    pill.textContent = n ? "已修改 " + n + " 项" : "";
+    pill.className = "dirty-pill" + (n ? " show" : "");
+    const btn = $("cfg-save");
+    btn.textContent = n ? "保存修改 (" + n + ")" : "保存修改";
+    btn.disabled = !n;
+  }
+  function renderConfigItems() {
+    const box = $("cfg-body");
+    box.innerHTML = state.cfgItems.map((it) => {
+      const kind = providerKindOf(it);
+      const nProv = kind ? ((state.providers[kind] || []).length) : 0;
+      const meta = [
+        esc(it.group), esc(it.type),
+        it.range ? "范围 " + esc(JSON.stringify(it.range)) : "",
+        it.explicit ? "已显式设置" : "",
+        kind ? (nProv ? "已接入 " + nProv + " 个" + (KIND_LABEL[kind] || "模型") : "AstrBot 未接入" + (KIND_LABEL[kind] || "模型")) : "",
+        it.hint ? '<span class="cfg-hint">' + esc(it.hint) + "</span>" : ""
+      ].filter(Boolean).join(" · ");
+      return '<div class="cfg-item" data-row="' + esc(it.key) + '">' +
+        '<div><div class="cfg-name"><span class="cfg-key">' + esc(it.key) + "</span>" +
+        (it.description ? '<span class="cfg-desc">' + esc(it.description) + "</span>" : "") + "</div>" +
+        '<div class="cfg-meta">' + meta + "</div></div>" +
+        '<div class="cfg-input">' + cfgInput(it) + "</div>" +
+        '<div class="cfg-default">默认<br/>' + esc(JSON.stringify(it["default"])) + "</div></div>";
+    }).join("") || emptyBox("没有匹配的配置项");
+    box.querySelectorAll("input,select").forEach((el) => {
+      el.addEventListener("change", () => {
+        state.cfgDirty[el.dataset.key] = el.value;
+        const row = box.querySelector('[data-row="' + el.dataset.key + '"]');
+        if (row) row.classList.add("dirty");
+        updateDirtyPill();
+      });
+    });
+  }
   async function loadConfig() {
     const box = $("cfg-body");
+    box.innerHTML = loadingBox();
     try {
       const d = await apiGet("/panel/config", { group: $("cfg-group").value, search: $("cfg-search").value.trim() });
-      if (d.error) { box.innerHTML = '<div class="err">' + esc(d.error) + "</div>"; return; }
+      if (d.error) { box.innerHTML = '<div class="notice err">' + esc(d.error) + "</div>"; return; }
       const sel = $("cfg-group");
       if (sel.options.length <= 1) {
         (d.groups || []).forEach((g) => {
@@ -308,26 +706,15 @@
       state.cfgItems = d.items || [];
       state.cfgDirty = {};
       state.providers = d.providers || {};
+      $("cfg-count").textContent = "共 " + state.cfgItems.length + " 项";
       $("cfg-issues").innerHTML = (d.issues || []).length
-        ? '<div class="warn">配置校验：' + d.issues.map((i) => esc(i.key + "：" + i.message)).join("；") + "</div>" : "";
-      box.innerHTML = state.cfgItems.map((it) =>
-        '<div class="cfg-item"><div><div class="cfg-name"><span class="cfg-key">' + esc(it.key) + "</span>" +
-        (it.description ? '<span class="cfg-desc">' + esc(it.description) + "</span>" : "") + "</div>" +
-        '<div class="meta">' + esc(it.group) + " · " + esc(it.type) +
-        (it.range ? " · 范围 " + esc(JSON.stringify(it.range)) : "") + (it.explicit ? " · 已显式设置" : "") +
-        (it.provider_kind && (state.providers[it.provider_kind] || []).length
-          ? " · 可选 " + (state.providers[it.provider_kind] || []).length + " 个 AstrBot 模型" : "") +
-        (it.hint ? ' · <span class="cfg-hint">' + esc(it.hint) + "</span>" : "") + "</div></div>" +
-        '<div>' + cfgInput(it) + '</div><div class="meta">默认：' + esc(JSON.stringify(it["default"])) + "</div></div>"
-      ).join("") || '<div class="muted">没有匹配的配置项</div>';
-      box.querySelectorAll("input,select").forEach((el) => {
-        el.addEventListener("change", () => { state.cfgDirty[el.dataset.key] = el.value; });
-      });
+        ? '<div class="notice warn">配置校验：' + d.issues.map((i) => esc(i.key + "：" + i.message)).join("；") + "</div>" : "";
+      renderConfigItems();
+      updateDirtyPill();
     } catch (e) {
-      box.innerHTML = '<div class="err">加载失败：' + esc(e.message || e) + "</div>";
+      box.innerHTML = errBox(e);
     }
   }
-
   async function saveConfig() {
     const values = {};
     Object.keys(state.cfgDirty).forEach((k) => {
@@ -343,7 +730,7 @@
     try {
       const res = await apiPost("/panel/config/update", { values: values });
       if (res.ok) {
-        toast("已保存 " + (res.updated || []).length + " 项");
+        toast("已保存 " + (res.updated || []).length + " 项", false, true);
         state.cfgDirty = {};
         loadConfig();
       } else {
@@ -354,29 +741,38 @@
     }
   }
 
+  // ── 迁移与备份 ──
   async function loadTransfer() {
     const box = $("transfer-body");
+    box.innerHTML = loadingBox();
     try {
       const d = await apiGet("/panel/transfer");
-      const exp = (d.exports || []).map((f) => [esc(f.name), esc(f.size), new Date(f.mtime * 1000).toLocaleString()]);
-      const bak = (d.backups || []).map((f) => [esc(f.name), esc(f.size), new Date(f.mtime * 1000).toLocaleString()]);
+      const exp = (d.exports || []).map((f) => ['<span class="mono">' + esc(f.name) + "</span>", esc(f.size), fmtTime(f.mtime)]);
+      const bak = (d.backups || []).map((f) => ['<span class="mono">' + esc(f.name) + "</span>", esc(f.size), fmtTime(f.mtime)]);
       box.innerHTML =
-        '<div class="muted">数据目录：' + esc(d.data_dir) + " · schema_version=" + esc(d.schema_version ?? "-") + "</div>" +
+        '<div class="row">' + badge("数据目录：" + (d.data_dir || "-"), "info") +
+        badge("schema_version=" + (d.schema_version != null ? d.schema_version : "-")) + "</div>" +
         "<h2>导出文件</h2>" + table(["文件", "字节", "时间"], exp) +
-        "<h2 style='margin-top:14px'>备份文件</h2>" + table(["文件", "字节", "时间"], bak);
+        '<h2 style="margin-top:16px">备份文件</h2>' + table(["文件", "字节", "时间"], bak);
     } catch (e) {
-      box.innerHTML = '<div class="err">加载失败：' + esc(e.message || e) + "</div>";
+      box.innerHTML = errBox(e);
     }
   }
 
+  // ── 自检 ──
   async function loadDiagnostics() {
     const box = $("diag-body");
+    box.innerHTML = loadingBox();
     try {
       const d = await apiGet("/panel/diagnostics");
       box.innerHTML = table(["检查项", "结果", "详情"],
-        (d.checks || []).map((c) => [esc(c.name), c.ok ? '<span class="ok">通过</span>' : '<span class="err">失败</span>', esc(c.detail)]));
+        (d.checks || []).map((c) => [
+          esc(c.name),
+          c.ok ? badge("通过", "ok") : badge("失败", "err"),
+          esc(c.detail)
+        ]));
     } catch (e) {
-      box.innerHTML = '<div class="err">加载失败：' + esc(e.message || e) + "</div>";
+      box.innerHTML = errBox(e);
     }
   }
 
@@ -385,21 +781,30 @@
     loadTab(active ? active.dataset.tab : "overview");
   });
   $("mem-load").addEventListener("click", loadMemories);
+  $("mem-query").addEventListener("keydown", (ev) => { if (ev.key === "Enter") loadMemories(); });
   $("pro-load").addEventListener("click", loadProactive);
+  $("pro-umo").addEventListener("keydown", (ev) => { if (ev.key === "Enter") loadProactive(); });
   $("cfg-load").addEventListener("click", loadConfig);
+  $("cfg-search").addEventListener("keydown", (ev) => { if (ev.key === "Enter") loadConfig(); });
+  $("cfg-group").addEventListener("change", loadConfig);
   $("cfg-save").addEventListener("click", saveConfig);
+  $("cfg-reset").addEventListener("click", () => {
+    if (!Object.keys(state.cfgDirty).length) { toast("没有修改"); return; }
+    loadConfig();
+    toast("已撤销修改");
+  });
   $("pro-pause").addEventListener("click", async () => {
-    try { await apiPost("/panel/proactive/action", { action: "pause", umo: $("pro-umo").value.trim() }); toast("已暂停"); loadProactive(); }
+    try { await apiPost("/panel/proactive/action", { action: "pause", umo: $("pro-umo").value.trim() }); toast("已暂停", false, true); loadProactive(); }
     catch (e) { toast("失败：" + (e.message || e), true); }
   });
   $("pro-resume").addEventListener("click", async () => {
-    try { await apiPost("/panel/proactive/action", { action: "resume", umo: $("pro-umo").value.trim() }); toast("已恢复"); loadProactive(); }
+    try { await apiPost("/panel/proactive/action", { action: "resume", umo: $("pro-umo").value.trim() }); toast("已恢复", false, true); loadProactive(); }
     catch (e) { toast("失败：" + (e.message || e), true); }
   });
 
   if (!bridge) {
     $("overview-body").innerHTML =
-      '<div class="warn">未检测到 AstrBot 插件视图桥接（AstrBotPluginView）。' +
+      '<div class="notice warn">未检测到 AstrBot 插件视图桥接（AstrBotPluginView）。' +
       "请从 AstrBot 面板 → 插件 → 「拟人陪伴」→ 面板 打开本页面；" +
       "不要直接复制 iframe 地址或在新标签页打开。</div>";
   } else {

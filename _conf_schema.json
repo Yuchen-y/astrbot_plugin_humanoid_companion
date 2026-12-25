@@ -67,45 +67,45 @@
     "default": false
   },
   "llm_provider_id": {
-    "description": "后台任务模型 ID",
+    "description": "后台任务模型（未选择 = 跟随 AstrBot 当前对话模型）",
     "type": "string",
-    "hint": "空=使用当前会话模型；用于情绪/日程/心理等后台任务。",
+    "hint": "情绪/日程/心理/记忆/主动消息等后台任务默认用它；各子系统可用下面的覆盖项单独指定。",
     "default": ""
   },
   "llm_fallback_provider_id": {
-    "description": "备用模型 ID",
+    "description": "备用模型（主模型失败时回退）",
     "type": "string",
-    "hint": "主模型失败时回退。",
+    "hint": "主模型调用失败时改用它；未选择 = 不回退。",
     "default": ""
   },
   "life_llm_provider_id": {
-    "description": "生活任务模型覆盖",
+    "description": "生活任务模型覆盖（情绪 / 日程 / 心理）",
     "type": "string",
-    "hint": "日程/情绪/心理任务专用；留空用 llm_provider_id。",
+    "hint": "未选择 = 用「后台任务模型」；再未选择则跟随 AstrBot 当前对话模型。",
     "default": ""
   },
   "memory_llm_provider_id": {
-    "description": "记忆任务模型覆盖（M2）",
+    "description": "记忆任务模型覆盖（总结 / 画像）",
     "type": "string",
-    "hint": "留空用 llm_provider_id。",
+    "hint": "未选择 = 用「后台任务模型」；再未选择则跟随 AstrBot 当前对话模型。",
     "default": ""
   },
   "proactive_llm_provider_id": {
-    "description": "主动消息模型覆盖（M3）",
+    "description": "主动消息模型覆盖",
     "type": "string",
-    "hint": "留空用 llm_provider_id。",
+    "hint": "未选择 = 用「后台任务模型」；再未选择则跟随 AstrBot 当前对话模型。",
     "default": ""
   },
   "embedding_provider_id": {
-    "description": "Embedding 模型 ID（M2）",
+    "description": "Embedding 模型（把文字转成向量）",
     "type": "string",
-    "hint": "留空则禁用向量检索并回退关键词。",
+    "hint": "Embedding 模型把文字变成一串数字（向量），用来按“意思相近”而不是“字面相同”找回记忆。未选择 = 用 AstrBot 已接入的第一个 Embedding 模型；AstrBot 没接入时记忆检索只用关键词。",
     "default": ""
   },
   "rerank_provider_id": {
-    "description": "Rerank 模型 ID（M2）",
+    "description": "Rerank 模型（给候选结果重新打分排序）",
     "type": "string",
-    "hint": "留空则不重排。",
+    "hint": "Rerank 模型给“问题 × 候选记忆”逐对打分，把最相关的排到前面。未选择 = 用 AstrBot 已接入的第一个 Rerank 模型；没接入则不做重排。",
     "default": ""
   },
   "llm_timeout_seconds": {
@@ -1557,7 +1557,7 @@
   "retrieval_mode": {
     "description": "检索模式",
     "type": "string",
-    "hint": "",
+    "hint": "auto = 有 Embedding 模型用向量，否则关键词；keyword = 只用关键词；embedding = 只用向量。",
     "default": "auto"
   },
   "retrieval_top_k": {
@@ -1581,7 +1581,7 @@
   "retrieval_embedding_enabled": {
     "description": "启用向量检索",
     "type": "bool",
-    "hint": "",
+    "hint": "关闭后即使接入了 Embedding 模型也只用关键词检索。",
     "default": true
   },
   "retrieval_embedding_weight": {
@@ -1611,7 +1611,7 @@
   "retrieval_rerank_enabled": {
     "description": "启用重排",
     "type": "bool",
-    "hint": "",
+    "hint": "关闭后不对召回的候选记忆做重排。",
     "default": true
   },
   "retrieval_rerank_candidate_limit": {
@@ -1669,15 +1669,15 @@
     "default": false
   },
   "memory_embedding_provider_id": {
-    "description": "embedding provider（空=首个可用）",
+    "description": "记忆向量检索的 Embedding 模型（覆盖项）",
     "type": "string",
-    "hint": "",
+    "hint": "未选择 = 用上面的「Embedding 模型」，再没有则用 AstrBot 已接入的第一个 Embedding 模型；都没接入则只用关键词检索。",
     "default": ""
   },
   "memory_rerank_provider_id": {
-    "description": "rerank provider（空=首个可用）",
+    "description": "记忆检索重排的 Rerank 模型（覆盖项）",
     "type": "string",
-    "hint": "",
+    "hint": "未选择 = 用上面的「Rerank 模型」，再没有则用 AstrBot 已接入的第一个 Rerank 模型；都没接入则不重排。",
     "default": ""
   },
   "recall_gate_mode": {

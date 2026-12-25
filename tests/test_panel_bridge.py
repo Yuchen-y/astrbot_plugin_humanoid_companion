@@ -591,7 +591,151 @@ def test_panel_view_html_renders_description_and_provider_select():
     )
     # 键名后跟中文说明
     assert 'class="cfg-key"' in html and 'class="cfg-desc"' in html and "it.description" in html
-    # 模型/供应商键渲染为下拉框
+    # 模型/供应商键渲染为下拉框，默认项是「未选择」
     assert "provider_kind" in html
     assert "state.providers" in html
-    assert "（自动 / 跟随当前" in html
+    assert ">未选择</option>" in html
+    assert "未选择 = 跟随 AstrBot 当前对话模型" in html
+    # 未接入的模型类型也保留下拉框（只有取不到宿主上下文时才回退输入框）
+    assert "AstrBot 当前未接入" in html
+    assert "providers.available === false" in html
+    assert "（自动 / 跟随当前" not in html
+
+
+def test_panel_config_embedding_rerank_descriptions_explained(tmp_path, clock):
+    """Embedding / Rerank 模型键的中文说明要讲清楚「是什么」以及未选择时的行为。"""
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    plugin.context = _ProviderContext()
+    panel = plugin.panel
+
+    items = {i["key"]: i for i in panel.config_view(group="A. 基础与模型")["items"]}
+    assert "Embedding" in items["embedding_provider_id"]["description"]
+    assert "向量" in items["embedding_provider_id"]["hint"]
+    assert "未选择" in items["embedding_provider_id"]["hint"]
+    assert "Rerank" in items["rerank_provider_id"]["description"]
+    assert "重排" in items["rerank_provider_id"]["hint"] or "打分" in items["rerank_provider_id"]["hint"]
+
+    mem_items = {i["key"]: i for i in panel.config_view(search="memory_embedding_provider_id")["items"]}
+    assert "未选择" in mem_items["memory_embedding_provider_id"]["hint"]
+    mem_rr = {i["key"]: i for i in panel.config_view(search="memory_rerank_provider_id")["items"]}
+    assert "未选择" in mem_rr["memory_rerank_provider_id"]["hint"]
+
+    # 搜索「向量」或「重排」也能命中
+    assert any(i["key"] == "embedding_provider_id" for i in panel.config_view(search="向量")["items"])
+    assert any(i["key"] == "rerank_provider_id" for i in panel.config_view(search="重排")["items"])
+
+
+class _ChatProvider:
+    """模拟 AstrBot chat provider：记录被调用时的 provider 与文本。"""
+
+    def __init__(self, pid, text="ok", fail=False):
+        self._pid = pid
+        self._text = text
+        self._fail = fail
+        self.calls = 0
+
+    def meta(self):
+        return types.SimpleNamespace(id=self._pid, model="m-" + self._pid, type="openai_chat_completion")
+
+    async def text_chat(self, **kwargs):
+        self.calls += 1
+        if self._fail:
+            raise RuntimeError("boom-" + self._pid)
+        return types.SimpleNamespace(completion_text=self._text + "|" + self._pid)
+
+
+class _ChatContext:
+    def __init__(self, providers, current):
+        self._by_id = {p._pid: p for p in providers}
+        self._current = current
+
+    def get_provider_by_id(self, pid):
+        return self._by_id.get(pid)
+
+    def get_using_provider(self, umo=None):
+        return self._current
+
+
+def _provider_with(config_values):
+    from astrbot_plugin_humanoid_companion.core.provider import Provider
+
+    cfg = Config(dict(config_values))
+    return cfg, Provider(cfg)
+
+
+def test_provider_base_and_fallback_model_ids_wired():
+    """未选择覆盖项时走 llm_provider_id；它也没选/失败时用 llm_fallback_provider_id 回退。"""
+    import asyncio
+
+    cfg, provider = _provider_with({"llm_provider_id": "base/x", "llm_fallback_provider_id": "fb/y"})
+    base = _ChatProvider("base/x")
+    fb = _ChatProvider("fb/y")
+    cur = _ChatProvider("cur/z")
+    provider.context = _ChatContext([base, fb, cur], cur)
+
+    loop = asyncio.new_event_loop()
+    try:
+        # 1) 子系统覆盖为空 → 用 llm_provider_id（后台任务模型）
+        res = loop.run_until_complete(provider.chat("hi"))
+        assert res.ok is True
+        assert res.text.endswith("|base/x")
+        assert base.calls == 1 and cur.calls == 0
+        # 2) 子系统覆盖优先
+        res2 = loop.run_until_complete(provider.chat("hi", provider_name="cur/z"))
+        assert res2.ok is True and res2.text.endswith("|cur/z")
+        # 3) 主模型失败 → 用 llm_fallback_provider_id
+        base._fail = True
+        res3 = loop.run_until_complete(provider.chat("hi"))
+        assert res3.ok is True and res3.text.endswith("|fb/y")
+        # 4) 都不选 → 跟随 AstrBot 当前对话模型
+        cfg.set("llm_provider_id", "", persist=False)
+        cfg.set("llm_fallback_provider_id", "", persist=False)
+        res4 = loop.run_until_complete(provider.chat("hi"))
+        assert res4.ok is True and res4.text.endswith("|cur/z")
+    finally:
+        loop.close()
+
+
+class _EmbProv:
+    def __init__(self, pid):
+        self._pid = pid
+
+    def meta(self):
+        return types.SimpleNamespace(id=self._pid)
+
+
+def test_retrieval_embedding_and_rerank_base_keys(tmp_path, clock):
+    """memory_* 覆盖项为空时回落到 embedding_provider_id / rerank_provider_id，再回落到第一个模型。"""
+    from astrbot_plugin_humanoid_companion.memory.retrieval import Retriever
+    from astrbot_plugin_humanoid_companion.memory.store import MemoryStore
+
+    db = Database(tmp_path / "companion.db")
+    db.init_schema()
+    cfg = Config({"data_dir": str(tmp_path)})
+    store = MemoryStore(db, cfg, clock)
+    emb = [_EmbProv("emb/a"), _EmbProv("emb/b")]
+    rr = [_EmbProv("rr/a"), _EmbProv("rr/b")]
+
+    class _Ctx:
+        def get_all_embedding_providers(self):
+            return list(emb)
+
+        def get_all_rerank_providers(self):
+            return list(rr)
+
+    r = Retriever(cfg, db, clock, store, context=_Ctx())
+    # 默认：第一个已接入模型
+    assert r._embedding_provider().meta().id == "emb/a"
+    assert r._rerank_provider().meta().id == "rr/a"
+    # 基础键生效
+    cfg.set("embedding_provider_id", "emb/b", persist=False)
+    cfg.set("rerank_provider_id", "rr/b", persist=False)
+    assert r._embedding_provider().meta().id == "emb/b"
+    assert r._rerank_provider().meta().id == "rr/b"
+    # 覆盖项优先于基础键
+    cfg.set("memory_embedding_provider_id", "emb/a", persist=False)
+    cfg.set("memory_rerank_provider_id", "rr/a", persist=False)
+    assert r._embedding_provider().meta().id == "emb/a"
+    assert r._rerank_provider().meta().id == "rr/a"
+    db.close()
