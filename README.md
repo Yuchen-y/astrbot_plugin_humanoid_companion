@@ -45,6 +45,7 @@ M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/co
 
 - **布尔开关**（`enabled`、`allow_erotic_content`、`enable_lewdness`、`jargon_enabled`、`memory_cross_group_enabled` 等共 114 个内部默认为 `true` 的键）：schema 默认值先填为 `true`，这样在 WebUI 里关掉才会真正生效（否则 `false` 与空值无法区分）。其余类型（字符串/数字/列表/对象）默认值仍全部为空。
 - 等整个版本功能完成后再统一设置正式默认值，届时只需改 `_conf_schema.json` 与 `core/defaults.py` 的 `INTERNAL_DEFAULTS`。
+- **填写清单**：[docs/DEFAULTS_REVIEW.md](docs/DEFAULTS_REVIEW.md)（或 `docs/defaults_review.json`）列出全部 518 项的内置默认、推荐值、推荐理由与「你的填写」列；填好后运行 `TZ=Asia/Shanghai python scripts/apply_defaults.py`（或 `--from-md docs/DEFAULTS_REVIEW.md`）即可统一写入 `_conf_schema.json` + `core/defaults.py` 并置 `SCHEMA_DEFAULTS_FILLED = True`（`--dry-run` 可先预览）。清单由 `scripts/gen_defaults_review.py` 生成。
 
 完整 518 个配置项见 `_conf_schema.json`，分组为：A 基础与模型（20）、B 角色与人设（61）、C 生活与状态（95）、D 记忆与知识（179）、E 主动消息与群聊（130）、F 注入与编排（19）、G 桥接/面板/日志（14）。
 
