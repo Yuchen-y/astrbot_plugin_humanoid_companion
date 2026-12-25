@@ -1,0 +1,9 @@
+name: astrbot_plugin_humanoid_companion
+display_name: 拟人陪伴
+desc: 拟人化角色扮演与生活状态插件——角色卡、关系与情绪、精力与社交能量、日程、心理层、状态注入，支持从 lili_state 迁移；记忆与主动消息分阶段接入。
+author: Yuchen-y
+version: 1.0.0-beta.1
+repo: https://github.com/Yuchen-y/astrbot_plugin_humanoid_companion
+astrbot_version: ">=4.30.4"
+support_platforms:
+  - aiocqhttp

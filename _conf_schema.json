@@ -1,0 +1,1279 @@
+{
+  "__group__A. 基础与模型": {
+    "description": "═══ A. 基础与模型 ═══",
+    "type": "string",
+    "hint": "",
+    "default": "",
+    "invisible": true
+  },
+  "enabled": {
+    "description": "插件总开关",
+    "type": "bool",
+    "hint": "关闭后所有 hook 与后台任务停用，数据保留。",
+    "default": true
+  },
+  "scope_mode": {
+    "description": "作用域模式",
+    "type": "string",
+    "hint": "both / private / group",
+    "default": ""
+  },
+  "timezone": {
+    "description": "统一时区（IANA 名称）",
+    "type": "string",
+    "hint": "所有本地日/时段/预算按此时区计算；留空回退系统时区。",
+    "default": ""
+  },
+  "city": {
+    "description": "所在城市",
+    "type": "string",
+    "hint": "用于天气与作息描述；留空则不注入城市信息。",
+    "default": ""
+  },
+  "admin_ids": {
+    "description": "管理员 QQ 列表",
+    "type": "list",
+    "hint": "拥有 /companion 管理命令权限；留空时回退 AstrBot 全局管理员。",
+    "default": []
+  },
+  "role_bindings": {
+    "description": "角色-QQ 绑定",
+    "type": "string",
+    "hint": "JSON 或逗号分隔，格式 user_id=role_id；留空为默认单角色。",
+    "default": ""
+  },
+  "auto_nickname": {
+    "description": "自动认定称呼",
+    "type": "bool",
+    "hint": "根据用户昵称与关系阶段自动生成称呼。",
+    "default": true
+  },
+  "auto_identify_user": {
+    "description": "自动识别用户",
+    "type": "bool",
+    "hint": "允许根据对话内容自动补充用户画像。",
+    "default": false
+  },
+  "data_retention_days": {
+    "description": "用户数据保留天数",
+    "type": "int",
+    "hint": "清理长期不活跃用户的状态与日志。",
+    "default": 0
+  },
+  "debug": {
+    "description": "调试模式",
+    "type": "bool",
+    "hint": "输出更多调试日志。",
+    "default": false
+  },
+  "llm_provider_id": {
+    "description": "后台任务模型 ID",
+    "type": "string",
+    "hint": "空=使用当前会话模型；用于情绪/日程/心理等后台任务。",
+    "default": ""
+  },
+  "llm_fallback_provider_id": {
+    "description": "备用模型 ID",
+    "type": "string",
+    "hint": "主模型失败时回退。",
+    "default": ""
+  },
+  "life_llm_provider_id": {
+    "description": "生活任务模型覆盖",
+    "type": "string",
+    "hint": "日程/情绪/心理任务专用；留空用 llm_provider_id。",
+    "default": ""
+  },
+  "memory_llm_provider_id": {
+    "description": "记忆任务模型覆盖（M2）",
+    "type": "string",
+    "hint": "留空用 llm_provider_id。",
+    "default": ""
+  },
+  "proactive_llm_provider_id": {
+    "description": "主动消息模型覆盖（M3）",
+    "type": "string",
+    "hint": "留空用 llm_provider_id。",
+    "default": ""
+  },
+  "embedding_provider_id": {
+    "description": "Embedding 模型 ID（M2）",
+    "type": "string",
+    "hint": "留空则禁用向量检索并回退关键词。",
+    "default": ""
+  },
+  "rerank_provider_id": {
+    "description": "Rerank 模型 ID（M2）",
+    "type": "string",
+    "hint": "留空则不重排。",
+    "default": ""
+  },
+  "llm_timeout_seconds": {
+    "description": "后台 LLM 超时（秒）",
+    "type": "int",
+    "hint": "超时后放弃本次后台调用，不阻塞主对话。",
+    "default": 0
+  },
+  "llm_max_retries": {
+    "description": "后台 LLM 最大重试次数",
+    "type": "int",
+    "hint": "仅对可重试错误生效。",
+    "default": 0
+  },
+  "llm_daily_call_budget": {
+    "description": "后台 LLM 每日调用上限",
+    "type": "int",
+    "hint": "0=不限制。",
+    "default": 0
+  },
+  "__group__B. 角色与人设": {
+    "description": "═══ B. 角色与人设 ═══",
+    "type": "string",
+    "hint": "",
+    "default": "",
+    "invisible": true
+  },
+  "bot_name": {
+    "description": "角色名",
+    "type": "string",
+    "hint": "所有注入文本与状态描述使用的名字。",
+    "default": ""
+  },
+  "persona_core": {
+    "description": "核心人设",
+    "type": "text",
+    "hint": "年龄/外貌/所在地/作息等基础设定。",
+    "default": ""
+  },
+  "persona_personality": {
+    "description": "性格特点",
+    "type": "text",
+    "hint": "性格关键词与描述。",
+    "default": ""
+  },
+  "persona_interests": {
+    "description": "兴趣爱好",
+    "type": "text",
+    "hint": "",
+    "default": ""
+  },
+  "persona_oral_habits": {
+    "description": "口头禅/口癖",
+    "type": "text",
+    "hint": "逗号分隔。",
+    "default": ""
+  },
+  "persona_taboos": {
+    "description": "禁忌/雷区",
+    "type": "text",
+    "hint": "逗号分隔。",
+    "default": ""
+  },
+  "persona_background": {
+    "description": "背景故事",
+    "type": "text",
+    "hint": "",
+    "default": ""
+  },
+  "persona_style_extra": {
+    "description": "表达风格补充",
+    "type": "text",
+    "hint": "语气、用词、称呼等额外要求。",
+    "default": ""
+  },
+  "persona_emotion_rules": {
+    "description": "情绪表现规则",
+    "type": "text",
+    "hint": "如何根据情绪标注调整表现。",
+    "default": ""
+  },
+  "persona_time_rules": {
+    "description": "时段表现规则",
+    "type": "text",
+    "hint": "如何根据时段标注调整状态。",
+    "default": ""
+  },
+  "persona_interaction_styles": {
+    "description": "互动风格",
+    "type": "text",
+    "hint": "不同关系阶段的互动方式。",
+    "default": ""
+  },
+  "persona_memory_rules": {
+    "description": "记忆规则",
+    "type": "text",
+    "hint": "记住什么、怎么记。",
+    "default": ""
+  },
+  "reply_rules": {
+    "description": "回复规则",
+    "type": "text",
+    "hint": "最高优先级的输出约束。",
+    "default": ""
+  },
+  "allow_erotic_content": {
+    "description": "允许色情内容",
+    "type": "bool",
+    "hint": "关闭后不回复色情内容（不受制约列表除外）。",
+    "default": true
+  },
+  "enable_lewdness": {
+    "description": "启用淫乱度/恶堕模块",
+    "type": "bool",
+    "hint": "关闭后不更新、不注入相关数值。",
+    "default": true
+  },
+  "lewd_strong_keywords": {
+    "description": "强色情关键词",
+    "type": "text",
+    "hint": "逗号分隔。",
+    "default": ""
+  },
+  "lewd_weak_keywords": {
+    "description": "弱色情关键词",
+    "type": "text",
+    "hint": "逗号分隔。",
+    "default": ""
+  },
+  "lewd_weak_keyword_min": {
+    "description": "弱关键词命中阈值",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "lewd_weak_min_chars": {
+    "description": "弱关键词生效最小字数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "lewd_long_reply_chars": {
+    "description": "长回复判定字数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "enable_affection": {
+    "description": "启用好感度系统",
+    "type": "bool",
+    "hint": "关闭后好感度不更新不注入。",
+    "default": true
+  },
+  "initial_affection": {
+    "description": "初始好感度",
+    "type": "float",
+    "hint": "0-100",
+    "default": 0.0
+  },
+  "initial_trust": {
+    "description": "初始信任",
+    "type": "float",
+    "hint": "0-100",
+    "default": 0.0
+  },
+  "initial_libido": {
+    "description": "初始情欲",
+    "type": "float",
+    "hint": "0-100",
+    "default": 0.0
+  },
+  "initial_aggression": {
+    "description": "初始攻击性",
+    "type": "float",
+    "hint": "0-100",
+    "default": 0.0
+  },
+  "initial_energy": {
+    "description": "初始精力",
+    "type": "float",
+    "hint": "0-max_energy",
+    "default": 0.0
+  },
+  "initial_social_energy": {
+    "description": "初始社交能量",
+    "type": "float",
+    "hint": "0-100",
+    "default": 0.0
+  },
+  "initial_lewdness": {
+    "description": "初始淫乱度",
+    "type": "float",
+    "hint": "0-100",
+    "default": 0.0
+  },
+  "initial_depravity": {
+    "description": "初始恶堕值",
+    "type": "float",
+    "hint": "0-100",
+    "default": 0.0
+  },
+  "friend_list": {
+    "description": "朋友列表",
+    "type": "list",
+    "hint": "QQ 号或昵称；初始关系档与不受制约判定参考。",
+    "default": []
+  },
+  "neighbor_classmate_list": {
+    "description": "邻居/同学列表",
+    "type": "list",
+    "hint": "",
+    "default": []
+  },
+  "enemy_list": {
+    "description": "敌人列表",
+    "type": "list",
+    "hint": "",
+    "default": []
+  },
+  "nemesis_list": {
+    "description": "宿敌列表",
+    "type": "list",
+    "hint": "",
+    "default": []
+  },
+  "unrestricted_list": {
+    "description": "不受制约列表",
+    "type": "list",
+    "hint": "不限制色情内容、关系阶段等。",
+    "default": []
+  },
+  "master_enabled": {
+    "description": "启用主人模块",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "master_ids": {
+    "description": "主人 QQ 列表",
+    "type": "list",
+    "hint": "",
+    "default": []
+  },
+  "master_title": {
+    "description": "对主人的称呼",
+    "type": "string",
+    "hint": "",
+    "default": ""
+  },
+  "master_impersonation_guard": {
+    "description": "防冒充",
+    "type": "bool",
+    "hint": "非主人自称主人时拒绝。",
+    "default": true
+  },
+  "master_deny_claim": {
+    "description": "否认他人是主人",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "master_answer_question": {
+    "description": "优先回答主人问题",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "master_alias_enable": {
+    "description": "启用主人别名",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "master_alias_pool": {
+    "description": "主人别名池",
+    "type": "list",
+    "hint": "",
+    "default": []
+  },
+  "master_absence_enable": {
+    "description": "启用久别提示",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "master_absence_days": {
+    "description": "久别天数阈值",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "master_anniversary_enable": {
+    "description": "启用纪念日",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "master_password_enable": {
+    "description": "启用暗号",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "master_password_word": {
+    "description": "暗号内容",
+    "type": "string",
+    "hint": "",
+    "default": ""
+  },
+  "master_password_note": {
+    "description": "暗号备注",
+    "type": "string",
+    "hint": "",
+    "default": ""
+  },
+  "master_defend_enable": {
+    "description": "启用护短",
+    "type": "bool",
+    "hint": "群聊中主人被冒犯时出言维护。",
+    "default": false
+  },
+  "master_defend_probability": {
+    "description": "护短触发概率",
+    "type": "float",
+    "hint": "0-1",
+    "default": 0.0
+  },
+  "master_defend_cooldown_minutes": {
+    "description": "护短冷却（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "master_mention_in_group": {
+    "description": "群聊中提及主人",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "enable_chat_awareness": {
+    "description": "群聊「有人看着」意识",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "jargon_enabled": {
+    "description": "群黑话学习",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "jargon_min_occurrences": {
+    "description": "黑话最小出现次数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "jargon_min_users": {
+    "description": "黑话最小使用者数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "jargon_max_inject": {
+    "description": "黑话最大注入条数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "jargon_daily_limit": {
+    "description": "黑话每日 LLM 解释上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "style_learning_enabled": {
+    "description": "表达偏好学习",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "style_max_inject": {
+    "description": "表达偏好最大注入条数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "reply_echo_enabled": {
+    "description": "回复避重",
+    "type": "bool",
+    "hint": "避免重复自己刚说过的话。",
+    "default": true
+  },
+  "__group__C. 生活与状态": {
+    "description": "═══ C. 生活与状态 ═══",
+    "type": "string",
+    "hint": "",
+    "default": "",
+    "invisible": true
+  },
+  "life_enabled": {
+    "description": "启用生活状态系统",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "schedule_enabled": {
+    "description": "启用日程",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "schedule_use_persona": {
+    "description": "日程参考人设",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "schedule_free_planning": {
+    "description": "日程自由规划",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "schedule_prompt_extra": {
+    "description": "日程提示补充",
+    "type": "text",
+    "hint": "",
+    "default": ""
+  },
+  "schedule_min_interval_minutes": {
+    "description": "日程最小段时长（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "schedule_max_interval_minutes": {
+    "description": "日程最大间隔（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "schedule_max_slots": {
+    "description": "日程最大段数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "schedule_continue_minutes": {
+    "description": "日程延续时长（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "schedule_event_ttl_minutes": {
+    "description": "日程事件保鲜（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "schedule_interrupt_ttl_minutes": {
+    "description": "被打断持续（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "schedule_interrupt_quiet_minutes": {
+    "description": "打断后安静恢复（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "schedule_interrupt_cooldown_minutes": {
+    "description": "打断冷却（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "schedule_interrupt_on_call": {
+    "description": "被呼唤时打断日程",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "schedule_time_granularity": {
+    "description": "日程时间粒度",
+    "type": "string",
+    "hint": "flexible / hourly / half_hour",
+    "default": ""
+  },
+  "night_mode_enabled": {
+    "description": "启用夜间/睡眠",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "night_start_hour": {
+    "description": "夜间开始（小时）",
+    "type": "int",
+    "hint": "0-23",
+    "default": 0
+  },
+  "night_end_hour": {
+    "description": "夜间结束（小时）",
+    "type": "int",
+    "hint": "0-23",
+    "default": 0
+  },
+  "sleep_need_hours": {
+    "description": "所需睡眠时长（小时）",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "max_sleep_hours": {
+    "description": "最大睡眠时长（小时）",
+    "type": "float",
+    "hint": "0=不限制。",
+    "default": 0.0
+  },
+  "night_deep_sleep_ratio": {
+    "description": "深睡比例",
+    "type": "float",
+    "hint": "0-1",
+    "default": 0.0
+  },
+  "show_sleep_window": {
+    "description": "注入睡眠窗口",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "weather_enabled": {
+    "description": "启用天气",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "weather_api_key": {
+    "description": "天气 API Key",
+    "type": "string",
+    "hint": "留空则跳过真实天气。",
+    "default": ""
+  },
+  "weather_location": {
+    "description": "天气城市",
+    "type": "string",
+    "hint": "留空用 base.city。",
+    "default": ""
+  },
+  "weather_refresh_minutes": {
+    "description": "天气刷新间隔（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "weather_proxy": {
+    "description": "天气请求代理",
+    "type": "string",
+    "hint": "",
+    "default": ""
+  },
+  "weather_affects_body": {
+    "description": "天气影响身体",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "max_energy": {
+    "description": "精力上限",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "energy_decay_rate": {
+    "description": "精力衰减速率（每小时）",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "energy_natural_recovery": {
+    "description": "精力自然恢复",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "energy_natural_recovery_per_minute": {
+    "description": "精力每分钟恢复",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "energy_consumption_per_msg": {
+    "description": "每条消息精力消耗",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "energy_recovery_phase_multipliers": {
+    "description": "周期各段恢复倍率",
+    "type": "list",
+    "hint": "8 个数值，按周期等分。",
+    "default": []
+  },
+  "social_energy_enabled": {
+    "description": "启用社交能量",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "social_energy_consumption_per_msg": {
+    "description": "每条消息社交能量消耗",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "social_energy_recovery_per_minute": {
+    "description": "社交能量每分钟恢复",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "social_energy_reset_hour": {
+    "description": "社交能量每日重置小时",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "social_energy_recovery_interval_seconds": {
+    "description": "社交能量恢复检查间隔（秒）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "soma_enabled": {
+    "description": "启用身体多轴",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "meal_interval_hours": {
+    "description": "进食间隔（小时）",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "sitting_discomfort_minutes": {
+    "description": "久坐不适（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "enable_cycle": {
+    "description": "启用生理周期",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "cycle_length": {
+    "description": "周期长度（天）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "cycle_description_style": {
+    "description": "周期描述风格",
+    "type": "string",
+    "hint": "default / gentle / detailed",
+    "default": ""
+  },
+  "mood_enabled": {
+    "description": "启用情绪系统",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "mood_sensitivity": {
+    "description": "情绪敏感度",
+    "type": "int",
+    "hint": "0-100",
+    "default": 0
+  },
+  "mood_use_llm_for_delta": {
+    "description": "情绪变化用 LLM 批处理",
+    "type": "bool",
+    "hint": "关闭后仅规则更新。",
+    "default": true
+  },
+  "mood_llm_interval_messages": {
+    "description": "私聊每 N 条消息触发 LLM",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "mood_group_llm_interval_messages": {
+    "description": "群聊每 N 条消息触发 LLM",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "mood_llm_batch_max": {
+    "description": "单批最多消息数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "mood_llm_message_chars": {
+    "description": "单条消息截断字数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "mood_affection_delta_cap": {
+    "description": "单次好感变化上限",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "mood_negative_streak_required": {
+    "description": "负向连击阈值",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "mood_negative_softening": {
+    "description": "负向软化",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "mood_recovery_bonus": {
+    "description": "回温加成",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "mood_decay_hours": {
+    "description": "情绪衰减周期（小时）",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "mood_tag_enabled": {
+    "description": "情绪标签",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "mood_enabled_in_group": {
+    "description": "群聊更新情绪",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "mood_log_enabled": {
+    "description": "情绪日志",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "mood_log_max_entries": {
+    "description": "情绪日志条数上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "cooling_enabled": {
+    "description": "启用冷静期",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "cooling_affection": {
+    "description": "触发冷静期的好感阈值",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "cooling_minutes": {
+    "description": "冷静期时长（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "cooling_no_proactive_days": {
+    "description": "冷静期不主动天数",
+    "type": "int",
+    "hint": "M3 使用。",
+    "default": 0
+  },
+  "mind_runtime_enabled": {
+    "description": "启用心理层",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "psyche_rumination_threshold": {
+    "description": "心事触发阈值",
+    "type": "float",
+    "hint": "0-1",
+    "default": 0.0
+  },
+  "psyche_inject_max_lines": {
+    "description": "心事最大注入行数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "psyche_min_interval_seconds": {
+    "description": "心事最小间隔（秒）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "psyche_daily_cap": {
+    "description": "心事每日上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "self_model_enabled": {
+    "description": "启用自我模型",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "self_inject_self_lines": {
+    "description": "自我认知注入行数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "self_inject_goal_lines": {
+    "description": "目标注入行数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "self_reflect_interval_seconds": {
+    "description": "反思间隔（秒）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "self_reflect_daily_cap": {
+    "description": "反思每日上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "self_promote_min_evidence": {
+    "description": "认知转正最小证据数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "self_promote_min_days": {
+    "description": "认知转正最小跨天数",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "goals_max_active": {
+    "description": "活跃目标上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "experience_max_lines": {
+    "description": "经历记录上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "decisions_max_items": {
+    "description": "决策记录上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "process_min_duration": {
+    "description": "当前活动最短持续（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "process_max_duration": {
+    "description": "当前活动最长持续（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "process_history_limit": {
+    "description": "活动历史保留条数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "last_interaction_threshold_minutes": {
+    "description": "最近互动判定（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "last_interaction_mode": {
+    "description": "最近互动模式",
+    "type": "string",
+    "hint": "with_last_msg / always / off",
+    "default": ""
+  },
+  "outfit_enabled": {
+    "description": "启用穿搭",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "outfit_preset": {
+    "description": "穿搭预设",
+    "type": "string",
+    "hint": "留空则按场景生成/回退。",
+    "default": ""
+  },
+  "outfit_scene_variation": {
+    "description": "穿搭随场景变化",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "input_state_enabled": {
+    "description": "启用输入状态",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "input_state_interval_seconds": {
+    "description": "输入状态轮询间隔（秒）",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "input_state_timeout_seconds": {
+    "description": "输入状态超时（秒）",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "input_state_min_interval_seconds": {
+    "description": "输入状态最小间隔（秒）",
+    "type": "float",
+    "hint": "",
+    "default": 0.0
+  },
+  "input_state_max_frames": {
+    "description": "输入状态最大帧数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "sibling_window_seconds": {
+    "description": "兄弟 bot 窗口（秒）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "sibling_max_turns": {
+    "description": "兄弟 bot 最大轮数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "__group__F. 注入与编排": {
+    "description": "═══ F. 注入与编排 ═══",
+    "type": "string",
+    "hint": "",
+    "default": "",
+    "invisible": true
+  },
+  "inject_enabled": {
+    "description": "启用状态注入",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "inject_token_budget": {
+    "description": "动态注入总 token 预算",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "inject_state_block_tokens": {
+    "description": "状态块 token 上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "inject_relationship_block_tokens": {
+    "description": "关系块 token 上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "inject_core_memory_block_tokens": {
+    "description": "核心记忆块 token 上限（M2）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "inject_memory_block_tokens": {
+    "description": "记忆块 token 上限（M2）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "inject_open_loop_block_tokens": {
+    "description": "未完成话题块 token 上限（M2）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "inject_recent_block_tokens": {
+    "description": "最近事件块 token 上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "inject_activity_context": {
+    "description": "当前活动注入粒度",
+    "type": "string",
+    "hint": "off / short / medium / full",
+    "default": ""
+  },
+  "prompt_blocks_enabled": {
+    "description": "启用动态注入块",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "time_projection_enabled": {
+    "description": "启用时间投射",
+    "type": "bool",
+    "hint": "注入时段与距上次对话时间。",
+    "default": true
+  },
+  "opportunity_evidence_enabled": {
+    "description": "主动机会证据（M3）",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "greeting_opportunity_enabled": {
+    "description": "问候机会（M3）",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "system_stable_enabled": {
+    "description": "启用稳定系统块",
+    "type": "bool",
+    "hint": "角色卡写入 system_prompt，hash 不变不重写。",
+    "default": true
+  },
+  "hook_request_budget_seconds": {
+    "description": "hook 请求预算（秒）",
+    "type": "float",
+    "hint": "0=不限制。",
+    "default": 0.0
+  },
+  "injection_debug_log": {
+    "description": "记录注入调试日志",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "injection_debug_max_chars": {
+    "description": "注入调试日志最大字符",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "__group__G. 桥接 / 面板 / 日志": {
+    "description": "═══ G. 桥接 / 面板 / 日志 ═══",
+    "type": "string",
+    "hint": "",
+    "default": "",
+    "invisible": true
+  },
+  "bridge_enabled": {
+    "description": "启用对外桥接 API",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "external_api_enabled": {
+    "description": "启用外部 HTTP 接口（M4）",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "external_api_host": {
+    "description": "外部接口监听地址",
+    "type": "string",
+    "hint": "",
+    "default": ""
+  },
+  "external_api_port": {
+    "description": "外部接口端口",
+    "type": "int",
+    "hint": "0=关闭。",
+    "default": 0
+  },
+  "external_api_token": {
+    "description": "外部接口 Token",
+    "type": "string",
+    "hint": "",
+    "default": ""
+  },
+  "panel_enabled": {
+    "description": "启用 Web 面板（M4）",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "panel_route_prefix": {
+    "description": "面板路由前缀",
+    "type": "string",
+    "hint": "",
+    "default": ""
+  },
+  "log_injection": {
+    "description": "日志：注入",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "log_retrieval": {
+    "description": "日志：检索（M2）",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "log_proactive": {
+    "description": "日志：主动消息（M3）",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "log_life": {
+    "description": "日志：生活状态",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "why_enabled": {
+    "description": "启用 /companion why",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "self_check_enabled": {
+    "description": "启用 /companion self-check",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "migration_backup": {
+    "description": "迁移前自动备份",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  }
+}

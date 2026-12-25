@@ -1,0 +1,444 @@
+"""`/companion`（别名 `/伴侣`）命令组。"""
+
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+from typing import Any
+
+from .core.errors import explain_detail
+from .core.textutil import truncate
+from .roleplay.persona import PERSONA_FIELDS
+from .roleplay.state import energy_band, mood_tag, social_band
+
+logger = logging.getLogger("astrbot_plugin_humanoid_companion")
+
+HELP_TEXT = """【伴侣插件命令】
+/companion status [@用户]      查看角色/关系/情绪/精力/日程
+/companion why                 查看上次注入与最近一次主动消息判定
+/companion state [@用户]       查看关系数值
+/companion state set <字段> <值>  修正关系数值（管理员）
+/companion schedule            查看今日日程
+/companion schedule refresh    重新生成今日日程（管理员）
+/companion persona show        查看角色卡
+/companion persona edit <字段> <内容>  修改角色卡（管理员）
+/companion persona reload      重新加载配置（管理员）
+/companion import-lili [--dry-run]  迁移 lili_state 配置与状态（管理员）
+/companion self-check          配置/数据库/模型/目录自检
+/companion export              导出配置与统计（管理员）
+/companion backup              备份数据库（管理员）
+/companion config export|import|reset|preset <名称>（管理员）
+/companion help                本帮助"""
+
+STATE_FIELDS = {
+    "affinity": "好感",
+    "trust": "信任",
+    "intimacy": "亲密",
+    "libido": "性欲",
+    "aggression": "攻击性",
+    "mood": "心情",
+    "energy": "精力",
+    "social_energy": "社交能量",
+    "lewdness": "淫乱度",
+    "depravity": "恶堕值",
+    "relation_stage": "关系阶段",
+    "no_reply_streak": "未回复计数",
+    "cooling_until": "冷静期截止(时间戳)",
+}
+
+
+def _sender_id(event: Any) -> str:
+    for getter in ("get_sender_id",):
+        fn = getattr(event, getter, None)
+        if callable(fn):
+            try:
+                val = fn()
+                if val:
+                    return str(val)
+            except Exception:
+                pass
+    try:
+        return str(event.message_obj.sender.user_id)
+    except Exception:
+        return ""
+
+
+def _umo(event: Any) -> str:
+    try:
+        return str(event.unified_msg_origin)
+    except Exception:
+        return ""
+
+
+def _is_group(event: Any) -> bool:
+    try:
+        if event.get_group_id():
+            return True
+    except Exception:
+        pass
+    return "GroupMessage" in _umo(event)
+
+
+def _mentioned_ids(event: Any) -> list[str]:
+    ids: list[str] = []
+    try:
+        for comp in event.message_obj.message or []:
+            name = comp.__class__.__name__
+            if name == "At":
+                qq = str(getattr(comp, "qq", "") or "")
+                if qq and qq != "all":
+                    ids.append(qq)
+    except Exception:
+        pass
+    return ids
+
+
+class CompanionCommands:
+    """命令分发。所有方法返回纯文本。"""
+
+    def __init__(self, plugin: Any) -> None:
+        self.plugin = plugin
+
+    # ------------------------------------------------------------------ 工具
+    @property
+    def config(self):
+        return self.plugin.config
+
+    @property
+    def db(self):
+        return self.plugin.db
+
+    def _is_admin(self, event: Any) -> bool:
+        uid = _sender_id(event)
+        admins = [str(a).strip() for a in self.config.get_list("admin_ids") if str(a).strip()]
+        if admins:
+            return uid in admins
+        try:
+            if event.is_admin():
+                return True
+        except Exception:
+            pass
+        return not _is_group(event)
+
+    def _target_uid(self, event: Any, tokens: list[str]) -> str:
+        for t in tokens:
+            if t.isdigit() and len(t) >= 5:
+                return t
+        ids = _mentioned_ids(event)
+        if ids:
+            return ids[0]
+        return _sender_id(event)
+
+    # ------------------------------------------------------------------ 入口
+    async def handle(self, event: Any, args_text: str) -> str:
+        tokens = (args_text or "").split()
+        if not tokens:
+            return HELP_TEXT
+        cmd = tokens[0].lower()
+        rest = tokens[1:]
+        try:
+            if cmd in ("help", "?", "帮助"):
+                return HELP_TEXT
+            if cmd == "status":
+                return self.cmd_status(event, rest)
+            if cmd == "why":
+                return self.cmd_why(event)
+            if cmd == "state":
+                return self.cmd_state(event, rest)
+            if cmd == "schedule":
+                return await self.cmd_schedule(event, rest)
+            if cmd == "persona":
+                return self.cmd_persona(event, rest)
+            if cmd == "import-lili":
+                return await self.cmd_import_lili(event, rest)
+            if cmd == "self-check":
+                return self.cmd_self_check(event)
+            if cmd == "export":
+                return self.cmd_export(event)
+            if cmd == "backup":
+                return self.cmd_backup(event)
+            if cmd == "config":
+                return self.cmd_config(event, rest)
+            return f"未知子命令：{cmd}\n\n{HELP_TEXT}"
+        except Exception as exc:
+            logger.warning("命令执行失败 %s: %s", cmd, exc, exc_info=True)
+            return f"命令执行失败：{type(exc).__name__}: {exc}"
+
+    # ------------------------------------------------------------------ status
+    def cmd_status(self, event: Any, rest: list[str]) -> str:
+        uid = self._target_uid(event, rest)
+        role_id = self.config.role_for(uid)
+        now = self.plugin.clock.ts()
+        rel = self.plugin.state.get_or_create(role_id, uid)
+        self.plugin.updater.prepare(role_id, uid, now)
+        rel = self.plugin.db.get_relation(role_id, uid) or rel
+        lines = ["【伴侣状态】"]
+        lines.append(f"角色：{self.plugin.persona.name()}（{role_id}）· 用户：{uid}")
+        lines.append(
+            f"关系：{self.plugin.state.describe(rel, now).splitlines()[0]}"
+            if self.plugin.state.describe(rel, now)
+            else ""
+        )
+        lines.append(
+            f"数值：好感 {rel.affinity:.0f} / 信任 {rel.trust:.0f} / 亲密 {rel.intimacy:.0f} / 性欲 {rel.libido:.0f} / 攻击性 {rel.aggression:.0f}"
+        )
+        lines.append(
+            f"状态：心情 {rel.mood:+.0f}（{mood_tag(rel.mood)}）· 精力 {rel.energy:.0f}/100（{energy_band(rel.energy)}）· 社交 {rel.social_energy:.0f}/100（{social_band(rel.social_energy)}）"
+        )
+        lewd_on = self.plugin.persona.lewd_enabled()
+        lines.append(
+            f"NSFW 模块：{'开' if lewd_on else '关'} · 淫乱度 {rel.lewdness:.0f} / 恶堕 {rel.depravity:.0f}"
+        )
+        lines.append(f"日程：{self.plugin.schedule.describe_current(role_id, now) or '（未启用）'}")
+        nxt = self.plugin.schedule.describe_next(role_id, now)
+        if nxt:
+            lines.append(nxt)
+        last = self.db.get_meta(f"last_injection:{_umo(event)}")
+        if isinstance(last, dict):
+            names = "/".join(b.get("name", "") for b in last.get("blocks", []))
+            lines.append(
+                f"上次注入：{last.get('tokens', 0)} tokens（块：{names or '无'}；丢弃：{'/'.join(last.get('dropped', [])) or '无'}）"
+            )
+        return "\n".join(l for l in lines if l)
+
+    # ------------------------------------------------------------------ why
+    def cmd_why(self, event: Any) -> str:
+        umo = _umo(event)
+        lines = ["【诊断】"]
+        last = self.db.get_meta(f"last_injection:{umo}")
+        if isinstance(last, dict):
+            import datetime as _dt
+
+            ts = int(last.get("ts", 0) or 0)
+            when = _dt.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M:%S") if ts else "?"
+            names = "、".join(
+                f"{b.get('name')}({b.get('tokens')}t)" for b in last.get("blocks", [])
+            ) or "无"
+            lines.append(f"上次注入：{when}，共 {last.get('tokens', 0)} tokens")
+            lines.append(f"注入块：{names}")
+            if last.get("dropped"):
+                lines.append("因预算丢弃：" + "、".join(last["dropped"]))
+        else:
+            lines.append("上次注入：暂无记录（尚未触发过对话或注入未启用）")
+        proactive = self.db.get_meta(f"last_proactive:{umo}")
+        if isinstance(proactive, dict):
+            code = str(proactive.get("code", "") or "")
+            detail = str(proactive.get("detail", "") or "")
+            lines.append(f"最近主动消息：{explain_detail(code, detail) if code else detail or '无'}")
+            gates = proactive.get("gates")
+            if gates:
+                lines.append("闸门：" + json.dumps(gates, ensure_ascii=False)[:500])
+        else:
+            lines.append("最近主动消息：暂无记录（M3 功能）")
+        mig = self.db.get_meta("lili_migration")
+        if isinstance(mig, dict):
+            lines.append(
+                f"lili_state 迁移：{mig.get('relations', 0)} 条关系 / {mig.get('files', 0)} 个文件 / {mig.get('events', 0)} 条历史"
+            )
+        return "\n".join(lines)
+
+    # ------------------------------------------------------------------ state
+    def cmd_state(self, event: Any, rest: list[str]) -> str:
+        if rest and rest[0].lower() == "set":
+            if not self._is_admin(event):
+                return "没有权限：state set 需要管理员。"
+            if len(rest) < 3:
+                return "用法：/companion state set <字段> <值>\n字段：" + "、".join(STATE_FIELDS)
+            field = rest[1].strip()
+            if field not in STATE_FIELDS:
+                return f"不支持的字段：{field}\n可用：" + "、".join(STATE_FIELDS)
+            value: Any = " ".join(rest[2:]).strip()
+            try:
+                value = float(value)
+                if value.is_integer():
+                    value = int(value)
+            except Exception:
+                pass
+            uid = self._target_uid(event, rest[2:])
+            role_id = self.config.role_for(uid)
+            rel = self.plugin.state.get_or_create(role_id, uid)
+            ok = self.plugin.state.set_field(rel, field, value)
+            if not ok:
+                return f"设置失败：{field} 值不合法（{value!r}）。"
+            self.plugin.state.save(rel)
+            return f"已设置 {uid} 的 {STATE_FIELDS[field]}（{field}）= {value}"
+        uid = self._target_uid(event, rest)
+        role_id = self.config.role_for(uid)
+        rel = self.plugin.state.get_or_create(role_id, uid)
+        summary = self.plugin.state.summary(rel)
+        lines = [f"【关系数值】{uid}（角色 {role_id}）"]
+        for k, label in STATE_FIELDS.items():
+            v = summary.get(k, getattr(rel, k, ""))
+            lines.append(f"{label}（{k}）：{v}")
+        return "\n".join(lines)
+
+    # ------------------------------------------------------------------ schedule
+    async def cmd_schedule(self, event: Any, rest: list[str]) -> str:
+        uid = self._target_uid(event, rest)
+        role_id = self.config.role_for(uid)
+        if rest and rest[0].lower() in ("refresh", "regen", "重生成"):
+            if not self._is_admin(event):
+                return "没有权限：schedule refresh 需要管理员。"
+            ok = await self.plugin.schedule.regenerate(role_id, umo=_umo(event))
+            self.plugin.schedule.sync_process(role_id)
+            return ("已重新生成今日日程。\n" if ok else "日程生成失败（可能未配置可用 LLM，已使用模板）。\n") + self.plugin.schedule.format_slots(role_id)
+        if not self.plugin.schedule.has_day(role_id):
+            await self.plugin.schedule.ensure_today(role_id, umo=_umo(event))
+            self.plugin.schedule.sync_process(role_id)
+        lines = [f"【今日日程】{role_id}"]
+        lines.append(self.plugin.schedule.describe_current(role_id) or "")
+        lines.append(self.plugin.schedule.format_slots(role_id))
+        return "\n".join(l for l in lines if l)
+
+    # ------------------------------------------------------------------ persona
+    def cmd_persona(self, event: Any, rest: list[str]) -> str:
+        sub = (rest[0].lower() if rest else "show")
+        if sub in ("show", "查看", ""):
+            p = self.plugin.persona
+            lines = [f"【角色卡】{p.name()}"]
+            for key, label in PERSONA_FIELDS:
+                val = p.get_field(key)
+                if val:
+                    lines.append(f"· {label}（{key}）：{truncate(val, 120)}")
+                else:
+                    lines.append(f"· {label}（{key}）：（空）")
+            rr = self.config.get_text("reply_rules").strip()
+            lines.append(f"· 回复规则（reply_rules）：{truncate(rr, 120) if rr else '（空）'}")
+            return "\n".join(lines)
+        if not self._is_admin(event):
+            return "没有权限：persona 修改需要管理员。"
+        if sub == "reload":
+            self.plugin.reload_persona()
+            return "已重新加载角色卡配置。"
+        if sub in ("edit", "set", "修改"):
+            if len(rest) < 3:
+                return "用法：/companion persona edit <字段> <内容>\n字段：" + "、".join(k for k, _ in PERSONA_FIELDS) + "、reply_rules"
+            field = rest[1].strip()
+            text = " ".join(rest[2:]).strip()
+            if field == "reply_rules":
+                self.config.set(field, text)
+                self.config.save()
+                return "已更新 reply_rules。"
+            if self.plugin.persona.set_field(field, text):
+                return f"已更新角色卡字段 {field}。"
+            return f"未知字段：{field}\n可用：" + "、".join(k for k, _ in PERSONA_FIELDS)
+        return "用法：/companion persona show|edit <字段> <内容>|reload"
+
+    # ------------------------------------------------------------------ import-lili
+    async def cmd_import_lili(self, event: Any, rest: list[str]) -> str:
+        if not self._is_admin(event):
+            return "没有权限：import-lili 需要管理员。"
+        dry_run = "--dry-run" in rest or "预演" in rest
+        result = await self.plugin.importer.run(dry_run=dry_run, umo=_umo(event))
+        return self.plugin.importer.summary_text(result)
+
+    # ------------------------------------------------------------------ self-check
+    def cmd_self_check(self, event: Any) -> str:
+        lines = ["【自检】"]
+        issues = self.config.validate()
+        lines.append("配置校验：" + ("通过" if not issues else f"{len(issues)} 项警告"))
+        for k, msg in issues[:10]:
+            lines.append(f"  · {k}: {msg}")
+        try:
+            ok = self.db.integrity_check()
+            lines.append("数据库完整性：" + ("通过" if ok else "异常"))
+        except Exception as exc:
+            lines.append(f"数据库完整性：检查失败（{exc}）")
+        try:
+            stats = self.db.stats()
+            lines.append(
+                f"数据库：{self.db.path}（{stats.get('size_bytes', 0)} 字节；关系 {stats.get('relations', 0)}，事件 {stats.get('events', 0)}，日程 {stats.get('schedule_slots', 0)}）"
+            )
+        except Exception as exc:
+            lines.append(f"数据库统计失败：{exc}")
+        try:
+            ok, used, budget = self.plugin.provider.budget_ok()
+            lines.append(f"LLM 调用预算：今日 {used}/{budget or '不限'}" + ("" if ok else "（已用尽）"))
+        except Exception as exc:
+            lines.append(f"LLM 预算检查失败：{exc}")
+        try:
+            prov = self.plugin.provider._resolve_provider("", "")
+            lines.append(f"当前 LLM Provider：{getattr(prov, 'meta', lambda: None)() if prov else '不可用'}")
+        except Exception as exc:
+            lines.append(f"LLM Provider 检查失败：{exc}")
+        try:
+            d = self.plugin.data_dir
+            d.mkdir(parents=True, exist_ok=True)
+            probe = d / ".write_probe"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            lines.append(f"数据目录：{d}（可写）")
+        except Exception as exc:
+            lines.append(f"数据目录：不可写（{exc}）")
+        lines.append(f"插件就绪：{'是' if not self.plugin._error else '否 - ' + self.plugin._error}")
+        return "\n".join(lines)
+
+    # ------------------------------------------------------------------ export / backup
+    def cmd_export(self, event: Any) -> str:
+        if not self._is_admin(event):
+            return "没有权限：export 需要管理员。"
+        out_dir = self.plugin.data_dir / "exports"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        ts = self.plugin.clock.ts()
+        path = out_dir / f"export_{ts}.json"
+        bundle = {
+            "exported_at": ts,
+            "config": self.config.effective(),
+            "stats": self.db.stats(),
+            "meta": {
+                "lili_migration": self.db.get_meta("lili_migration"),
+            },
+        }
+        path.write_text(json.dumps(bundle, ensure_ascii=False, indent=2), encoding="utf-8")
+        return f"已导出配置与统计：{path}"
+
+    def cmd_backup(self, event: Any) -> str:
+        if not self._is_admin(event):
+            return "没有权限：backup 需要管理员。"
+        out_dir = self.plugin.data_dir / "backups"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        dest = out_dir / f"companion_{self.plugin.clock.ts()}.db"
+        self.db.backup(str(dest))
+        return f"已备份数据库：{dest}"
+
+    # ------------------------------------------------------------------ config
+    def cmd_config(self, event: Any, rest: list[str]) -> str:
+        if not self._is_admin(event):
+            return "没有权限：config 需要管理员。"
+        sub = (rest[0].lower() if rest else "export")
+        if sub == "export":
+            out_dir = self.plugin.data_dir / "exports"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            path = out_dir / f"config_{self.plugin.clock.ts()}.json"
+            path.write_text(self.config.export_json(), encoding="utf-8")
+            return f"已导出配置：{path}"
+        if sub == "import":
+            if len(rest) < 2:
+                return "用法：/companion config import <文件路径或JSON>"
+            raw = " ".join(rest[1:]).strip()
+            p = Path(raw)
+            if p.exists():
+                raw = p.read_text(encoding="utf-8")
+            try:
+                values = json.loads(raw)
+            except Exception as exc:
+                return f"JSON 解析失败：{exc}"
+            if not isinstance(values, dict):
+                return "导入内容必须是 JSON 对象。"
+            n = self.config.import_values(values)
+            self.config.save()
+            self.plugin.reload_persona()
+            return f"已导入 {n} 项配置。"
+        if sub == "reset":
+            self.config.reset()
+            self.plugin.reload_persona()
+            return "已重置全部配置为默认值（schema 空白默认；内部默认生效）。"
+        if sub == "preset":
+            name = rest[1].strip() if len(rest) > 1 else ""
+            if not name:
+                return "可用预设：" + "、".join(getattr(self.config, "PRESETS", {}) or {})
+            ok = self.config.apply_preset(name)
+            self.plugin.reload_persona()
+            return f"已应用预设 {name}。" if ok else f"未知预设：{name}"
+        return "用法：/companion config export|import <json>|reset|preset <名称>"
