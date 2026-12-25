@@ -1,7 +1,70 @@
 # Changelog
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的预发布节奏：
-M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`。
+M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`，合并补全与配置诚实化 = `1.0.0-beta.11`。
+
+## 1.0.0-beta.11 — 合并补全（角色/记忆/主动/生活）+ 配置诚实化（2026-12-26）
+
+> 目标（m06749）：把 lili_state / humanoid_life / memory_companion / proactive_social 参考插件的主要能力合并进本插件，「一个插件涵盖另外几个插件的主要功能」。本版本按四个域的 P0/P1 清单补齐实现、接入主流程并补充测试。
+
+### 新增（合并能力）
+
+**角色扮演域（lili_state 合并）**（`roleplay/`）
+- `persona.py`：新增 `interaction_rules()`（人际列表规则：朋友/邻居同学/敌人/死对头/不受制约，含 `friend_list`、`neighbor_classmate_list`、`enemy_list`、`nemesis_list`、`unrestricted_list` 读取，`stage_guidance_enabled` 开启时按关系阶段追加引导、`auto_identify_user` 自动识别用户）；`thinking_enabled()/thinking_guide()`（`thinking_mode` 思考过程引导）；`lewd_numbers_enabled()` 与 `erotic_content_allowed(user_id)`（`enable_lewdness` / `allow_erotic_content` 语义分离）；`detect_nickname(text)` 识别「叫我 X / 以后叫我 X」并写入 `nickname:<role_id>:<user_id>`。
+- `state.py`：`apply_rules`/`describe` 按 `enable_lewdness` 与 `allow_erotic_content(or unrestricted)` 分层门控（`lewd_band` 仅 `enable_lewdness`；色情氛围还需 `allow_erotic_content` 或不受制约名单）；`cooling_band` 描述冷静期；`stutter_probability` 结巴效果。
+- `mood.py`：新增 `tone` / `mood_tag_enabled` / `mood_log_enabled` / `mood_llm_batch_max`（LLM 情绪批量上限）；`affinity_delta` 上限 `mood_affection_delta_cap`、群聊减半（沿用）。
+- `master.py`：`master_since` 首次认主写入 meta；`anniversary_days()` 读取认主纪念日；`master_defend_note` 护短追加提示。
+- `schedule.py`：`use_llm_schedule` 控制是否用 LLM 生成日程（默认 true，无 provider 回退模板）；`life_enabled`/`schedule_enabled` 门控。
+- `outfit.py`（新文件）+ `outfit_enabled`/`outfit_preset`/`outfit_scene_variation`：按场景/时段选择穿着描述并注入。
+- `group_style.py`：`group_style_enabled` 总开关（原 `jargon_enabled` 兼容）；黑话/表达学习继续。
+- `input_state.py` / `body.py` / `psyche.py` / `weather.py`：接入 `input_state_interval_seconds`、`social_energy_enabled`、`mind_runtime_enabled`、`weather_enabled` 等既有键；`weather_api_key` 未配置时跳过。
+
+**记忆域（memory_companion 合并）**（`memory/`）
+- `service.py`/`web/panel.py`：新增 `restore(role_id, memory_id)`、`archived(role_id, limit)`、`audit(limit)`（记忆审计日志）；对应命令 `/companion memory restore|archived|audit` 与面板接口 `POST /panel/memory/restore`、`GET /panel/memory/audit`。
+- `retrieval.py`：归档记忆得分系数 `retrieval_archived_score_factor`；重排熔断 `retrieval_rerank_circuit_threshold` / `retrieval_rerank_circuit_cooldown_seconds`；`retrieval_embedding_top_k`、`retrieval_temporal_llm_fallback_enabled` 等检索键接入。
+- `summarizer.py`：`summary_auto_drain_limit_sessions` 限制 `after_turn` 自动补总结的会话数；`persona_weight_decay_half_life_days` 人物卡权重半衰期。
+- `tools.py`：新增工具 `memory_query`（`tool_query_enabled`）、`memory_correct`（`tool_correct_enabled`）、`memory_core_memory`（`tool_core_memory_enabled`）、`memory_person_weight`（`tool_person_weight_enabled`）；`memory_tools_enabled` 总开关。
+- 会话/受众与审计/归档恢复细节见 `docs/M2_MEMORY.md`。
+
+**主动消息域（proactive_social 合并）**（`proactive/`）
+- `engine.py` 新增 `observe_message` / `note_bot_message` / `budget_summary` / `preview` / `trigger`；`try_once(dry_run=)` 全链路干跑（不发送、不记账、不动状态，`generate_mode=simulated` 自动 dry_run）。
+- 新接 6 键：`cooling_no_proactive_days`（冷却期无回复放大，`guards.check_cooling`）、`closing_guard_enabled` / `closing_guard_prompt_enabled`（收尾守卫与提示，`engine._closing_window_note`）、`llm_gate`（发前 LLM 闸门 `_llm_gate`）、`strict_proactive_provider`（严格 provider 解析）、`max_output_tokens_enabled`（发送时 max_tokens 上限）、`simulated_message_enabled`（`_mode()` 强制模拟）。
+- 群聊读空气事件驱动：`observe_message` 调 `group.observe` + `group.air_decision`，返回 `air/should_join`；`note_bot_message` 记账 `last_bot_at` 与被无视；`delivery.py` 平台熔断 `note_send_result` 接入 `_send_part`/`record_sent`。
+- 新键：`group_min_urge`、`max_burst_parts`、`platform_breaker_threshold`、`platform_breaker_cooldown_seconds`、`pre_send_quiet_recheck`、`send_retry_attempts`、`send_retry_interval_seconds`；`history_ingest`、`intent_layer`、`planning_enabled`、`respect_user_rhythm` 等 P2 最小实现已接入。
+- 主流程接线：`main.py` `observe_message` 改用 `proactive.observe_message(...)`（统一无回复清零/群读空气/被无视/事件状态）；`after_message_sent` 在 `_hc_proactive` 之前调 `proactive.note_bot_message(...)`；`/companion proactive preview` 与面板 `preview` 改 dry_run；`/companion proactive budget` 与面板 `budget` 改 `budget_summary(umo)`。
+
+**生活域（humanoid_life 合并）**
+- `roleplay/schedule.py` 接入 `use_llm_schedule`；`life_enabled`/`schedule_enabled` 生效；`inject/builder.py` 接入 `inject_activity_mode`（on_ask/always/off）、`inject_include_raw_events`、`inject_temporal_aggregate_max_chars`、`experience_max_lines`、`prompt_blocks_enabled`、`tool_notes_enabled` 等；`roleplay/schedule.py` 新增 `self_state_line`（今天做过的事，受 `experience_max_lines` 限制）。
+- 新增键：`inject_activity_mode`、`lili_history_max_events`、`llm_model`（后台任务模型覆盖的模型名）、`use_llm_schedule`。
+
+**工具/宿主接入**
+- `main.py` 新增 4 个 LLM 工具（`memory_query`/`memory_correct`/`memory_core_memory`/`memory_person_weight`，受 `tool_*_enabled` 控制）；`tool_remember_enabled`/`tool_people_enabled`/`tool_reconstruction_enabled` 既有工具保留。
+- `core/provider.py`：修正 `tool_search_enabled` → `tool_recall_enabled`、`tool_note_enabled` → `tool_notes_enabled` 的键名误读；`llm_model` 覆盖模型名；`llm_fallback_provider_name` 兼容。
+
+### 配置诚实化（未生效键）
+
+- 新增 25 个配置键（518 → **543** 项），`core/defaults.py`、`_conf_schema.json` 同步；`SCHEMA_DEFAULTS_FILLED` 保持 `True`。
+- 28 个此前「已声明但运行时代码从未读取」的键在 `_conf_schema.json` 的 `description` 中标注「（预留：…）」/「（未生效：…）」，并在新建的 [docs/CONFIG_UNWIRED.md](docs/CONFIG_UNWIRED.md) 列表中逐项说明；`docs/unwired_keys.json` 记录当前未接线键（供 `scripts/check_config_keys.py` 校验）。
+- 新增 `scripts/check_config_keys.py`：校验「schema 声明键 ↔ `core/defaults.TYPES` ↔ 运行时字符串出现」三方一致；当前 543/543 声明一致、未声明读取 0、未接线均已在白名单；`tests/test_config_keys.py` 覆盖。
+- 部分原本未接线的键已真正接线：`auto_nickname`（注入昵称）、`injection_logs_enabled`（注入记录开关）、`experience_max_lines`（已做经历条数）、`why_enabled`/`self_check_enabled`（命令开关）、`group_style_enabled` 等。
+
+### 面板与命令
+
+- 面板路由 11 → **13** 条：新增 `POST /panel/memory/restore`、`GET /panel/memory/audit`；`/panel/proactive` 的 budget 改为 `budget_summary` 口径；preview 改干跑。
+- 记忆面板 `memories` 返回 `archived` 与 `audit` 列表。
+- 命令：`/companion memory restore <id>`、`/companion memory archived [N]`、`/companion memory audit [N]`；`/companion proactive` 帮助与行为同步新接口。
+- `HELP_TEXT` 更新已同步新增子命令。
+
+### 测试
+
+- 新增 `tests/test_lili_ext.py`（角色域 lili 合并）、`tests/test_life_ext.py`（生活域合并）、`tests/test_memory_ext.py`（记忆域合并）、`tests/test_config_keys.py`（配置键一致性）。
+- 扩充 `tests/test_proactive.py`（41 个测试：dry_run/simulated、LLM 闸门、strict/max_tokens、收尾提示、补救重试、冷却/无回复放大/自适应、熔断只计发送失败、anchor/事件状态、群 flow/closeout、平台熔断/重试、quiet recheck、verify 等）、`tests/test_roleplay.py`、`tests/test_core.py`、`tests/test_panel_bridge.py`、`tests/test_integration.py`。
+- 全套 **339 passed**（`TZ=Asia/Shanghai python -m pytest tests/ -o addopts="" -q`）。
+
+### 其他
+
+- `metadata.yaml`、`main.py` 日志、`web/panel.py`、`web/external.py` 版本号统一为 `1.0.0-beta.11`。
+- 遗留未生效键见 [docs/CONFIG_UNWIRED.md](docs/CONFIG_UNWIRED.md)（均为预留能力，不影响现有功能）。
 
 ## 1.0.0-beta.10 — 面板备份/导入按钮 + lili_state 迁移完成（2026-12-25）
 

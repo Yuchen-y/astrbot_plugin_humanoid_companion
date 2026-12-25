@@ -21,7 +21,7 @@ PLUGIN_NAME = "astrbot_plugin_humanoid_companion"
 # 配置里这些片段视为敏感，读接口一律打码
 _SECRET_PARTS = ("token", "secret", "password", "api_key", "cookie")
 
-_VERSION = "1.0.0-beta.10"
+_VERSION = "1.0.0-beta.11"
 
 # 这些配置键的值是 AstrBot 的 provider id，面板里应渲染成下拉框而不是手动输入
 _PROVIDER_KEY_KINDS = {
@@ -469,7 +469,35 @@ class PanelService:
             ]
         except Exception:
             out["people"] = []
+        if memory is not None:
+            try:
+                out["archived"] = memory.archived(role_id, limit=max(1, min(50, int(limit or 20))))
+            except Exception:
+                out["archived"] = []
+            try:
+                out["audit"] = memory.audit(limit=max(1, min(50, int(limit or 20))))
+            except Exception:
+                out["audit"] = []
         return out
+
+    def memory_restore(self, memory_id: int, *, role_id: str = "") -> dict[str, Any]:
+        role_id = role_id or self.role_id()
+        memory = getattr(self.plugin, "memory", None)
+        if memory is None:
+            return {"ok": False, "error": "记忆系统未就绪"}
+        try:
+            return memory.restore(role_id, int(memory_id))
+        except Exception as exc:
+            return {"ok": False, "error": f"恢复失败：{exc}"}
+
+    def memory_audit(self, *, limit: int = 20) -> dict[str, Any]:
+        memory = getattr(self.plugin, "memory", None)
+        if memory is None:
+            return {"ok": False, "error": "记忆系统未就绪", "items": []}
+        try:
+            return {"ok": True, "items": memory.audit(limit=max(1, min(200, int(limit or 20))))}
+        except Exception as exc:
+            return {"ok": False, "error": f"读取审计失败：{exc}", "items": []}
 
     def memory_search(self, query: str = "", *, top_k: int = 8, role_id: str = "") -> dict[str, Any]:
         role_id = role_id or self.role_id()
@@ -514,8 +542,12 @@ class PanelService:
             ]
         except Exception as exc:
             out["ledger_error"] = str(exc)
+        proactive = getattr(self.plugin, "proactive", None)
         try:
-            out["budget"] = db.get_budget(umo) if umo else {}
+            if proactive is not None and hasattr(proactive, "budget_summary"):
+                out["budget"] = proactive.budget_summary(umo)
+            else:
+                out["budget"] = db.get_budget(umo) if umo else {}
         except Exception:
             out["budget"] = {}
         try:
@@ -566,7 +598,16 @@ class PanelService:
             if act in ("preview", "trigger"):
                 if not umo:
                     return {"ok": False, "error": "需要 umo"}
-                res = proactive.try_once(umo, manual=True, force=(act == "trigger"))
+                from .bridge import run_sync
+
+                res = run_sync(
+                    proactive.try_once(
+                        umo,
+                        manual=True,
+                        force=(act == "trigger"),
+                        dry_run=(act == "preview"),
+                    )
+                )
                 return {"ok": True, "action": act, "result": res}
         except Exception as exc:
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
@@ -904,6 +945,19 @@ class PanelService:
                 )
             )
 
+        async def _memory_restore(**kwargs: Any):
+            params = await self._read_params()
+            return self._json_response(
+                self.memory_restore(
+                    int(params.get("id") or params.get("memory_id") or 0),
+                    role_id=str(params.get("role_id") or ""),
+                )
+            )
+
+        async def _memory_audit(**kwargs: Any):
+            params = await self._read_params()
+            return self._json_response(self.memory_audit(limit=int(params.get("limit") or 20)))
+
         async def _proactive(**kwargs: Any):
             params = await self._read_params()
             return self._json_response(
@@ -959,6 +1013,8 @@ class PanelService:
             ("/panel/overview", _overview, ["GET"], "插件面板概览"),
             ("/panel/memories", _memories, ["GET"], "记忆列表/核心记忆/未完成/人物"),
             ("/panel/memory/search", _search, ["GET"], "记忆检索"),
+            ("/panel/memory/restore", _memory_restore, ["POST"], "恢复归档/被取代的记忆"),
+            ("/panel/memory/audit", _memory_audit, ["GET"], "记忆审计日志"),
             ("/panel/proactive", _proactive, ["GET"], "主动消息账本与状态"),
             ("/panel/proactive/action", _proactive_action, ["POST"], "暂停/恢复/预览/触发主动消息"),
             ("/panel/config", _config, ["GET"], "配置分组与条目"),

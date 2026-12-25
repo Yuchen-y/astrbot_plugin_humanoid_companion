@@ -55,7 +55,7 @@
     "default": false
   },
   "data_retention_days": {
-    "description": "用户数据保留天数",
+    "description": "用户数据保留天数（未生效：当前由事件/日志各自的保留期键控制）",
     "type": "int",
     "hint": "清理长期不活跃用户的状态与日志。",
     "default": 30
@@ -125,6 +125,12 @@
     "type": "int",
     "hint": "0=不限制。",
     "default": 500
+  },
+  "llm_model": {
+    "description": "后台任务模型覆盖的模型名",
+    "type": "string",
+    "hint": "留空则用所选 provider 的默认模型；仅在需要单独指定模型名时填写。",
+    "default": ""
   },
   "__group__B. 角色与人设": {
     "description": "═══ B. 角色与人设 ═══",
@@ -499,6 +505,30 @@
     "hint": "避免重复自己刚说过的话。",
     "default": true
   },
+  "stutter_probability": {
+    "description": "结巴概率",
+    "type": "float",
+    "hint": "0~1；每次注入有该概率说一句「说话有点结巴。」，每人每天最多触发一次。",
+    "default": 0.3
+  },
+  "thinking_mode": {
+    "description": "思考过程引导",
+    "type": "string",
+    "hint": "「开启」时注入内心四步思考引导（理解/判断/回应/边界），不会要求输出思考过程。",
+    "default": "开启"
+  },
+  "master_defend_note": {
+    "description": "护短时追加的提示",
+    "type": "string",
+    "hint": "护短触发时追加在回复提示里的自定义叮嘱（留空则用默认文案）。",
+    "default": ""
+  },
+  "stage_guidance_enabled": {
+    "description": "关系阶段引导",
+    "type": "bool",
+    "hint": "按当前关系阶段（陌生/熟悉/亲近/暧昧/恋人）在关系块追加一句相处引导，帮助模型把握距离感。",
+    "default": true
+  },
   "__group__C. 生活与状态": {
     "description": "═══ C. 生活与状态 ═══",
     "type": "string",
@@ -567,25 +597,25 @@
     "default": 30
   },
   "schedule_interrupt_ttl_minutes": {
-    "description": "被打断持续（分钟）",
+    "description": "被打断持续（分钟）（预留：日程被打断机制）",
     "type": "int",
     "hint": "",
     "default": 60
   },
   "schedule_interrupt_quiet_minutes": {
-    "description": "打断后安静恢复（分钟）",
+    "description": "打断后安静恢复（分钟）（预留：日程被打断机制）",
     "type": "int",
     "hint": "",
     "default": 45
   },
   "schedule_interrupt_cooldown_minutes": {
-    "description": "打断冷却（分钟）",
+    "description": "打断冷却（分钟）（预留：日程被打断机制）",
     "type": "int",
     "hint": "",
     "default": 60
   },
   "schedule_interrupt_on_call": {
-    "description": "被呼唤时打断日程",
+    "description": "被呼唤时打断日程（预留：日程被打断机制）",
     "type": "bool",
     "hint": "",
     "default": true
@@ -744,7 +774,7 @@
     "default": 0
   },
   "social_energy_recovery_interval_seconds": {
-    "description": "社交能量恢复检查间隔（秒）",
+    "description": "社交能量恢复检查间隔（秒）（未生效：社交能量按每分钟连续恢复）",
     "type": "int",
     "hint": "",
     "default": 60
@@ -1074,16 +1104,28 @@
     "default": 60
   },
   "sibling_window_seconds": {
-    "description": "兄弟 bot 窗口（秒）",
+    "description": "兄弟 bot 窗口（秒）（预留：多 bot 兄弟对话）",
     "type": "int",
     "hint": "",
     "default": 600
   },
   "sibling_max_turns": {
-    "description": "兄弟 bot 最大轮数",
+    "description": "兄弟 bot 最大轮数（预留：多 bot 兄弟对话）",
     "type": "int",
     "hint": "",
     "default": 3
+  },
+  "group_style_enabled": {
+    "description": "群聊黑话/表达学习",
+    "type": "bool",
+    "hint": "关闭后不学习、不注入群聊黑话与表达习惯。",
+    "default": true
+  },
+  "use_llm_schedule": {
+    "description": "用 LLM 生成日程",
+    "type": "bool",
+    "hint": "关闭时使用内置模板日程（不调用 LLM）。",
+    "default": true
   },
   "__group__D. 记忆与知识": {
     "description": "═══ D. 记忆与知识 ═══",
@@ -1159,7 +1201,7 @@
     "default": true
   },
   "hide_pending_review": {
-    "description": "隐藏待审记忆",
+    "description": "隐藏待审记忆（预留：待审记忆隐藏）",
     "type": "bool",
     "hint": "",
     "default": true
@@ -1255,19 +1297,19 @@
     "default": 30
   },
   "extract_stable_facts": {
-    "description": "抽取稳定事实",
+    "description": "抽取稳定事实（预留：稳定事实由摘要/核心记忆流程统一处理）",
     "type": "bool",
     "hint": "",
     "default": true
   },
   "record_relationship_edges": {
-    "description": "记录关系边",
+    "description": "记录关系边（预留：关系边记录）",
     "type": "bool",
     "hint": "",
     "default": true
   },
   "relax_mention_policy": {
-    "description": "放宽提及策略",
+    "description": "放宽提及策略（预留：放宽提及策略）",
     "type": "bool",
     "hint": "",
     "default": false
@@ -1285,7 +1327,7 @@
     "default": true
   },
   "low_information_gap_minutes": {
-    "description": "低信息间隔（分钟）",
+    "description": "低信息间隔（分钟）（预留：低信息间隔）",
     "type": "int",
     "hint": "",
     "default": 20
@@ -1339,7 +1381,7 @@
     "default": 4
   },
   "group_actor_relevance_guard_enabled": {
-    "description": "群成员相关性守卫",
+    "description": "群成员相关性守卫（预留：群成员相关性守卫）",
     "type": "bool",
     "hint": "",
     "default": true
@@ -1573,7 +1615,7 @@
     "default": 4000
   },
   "retrieval_max_item_chars": {
-    "description": "单条记忆最大字数",
+    "description": "单条记忆最大字数（未生效：单条截断由 inject_max_item_chars 控制）",
     "type": "int",
     "hint": "",
     "default": 240
@@ -1663,7 +1705,7 @@
     "default": true
   },
   "retrieval_temporal_llm_fallback_enabled": {
-    "description": "时间推理 LLM 回退",
+    "description": "时间推理 LLM 回退（预留：时间推理 LLM 回退）",
     "type": "bool",
     "hint": "",
     "default": false
@@ -1687,7 +1729,7 @@
     "default": "auto"
   },
   "recall_gate_timeout_seconds": {
-    "description": "召回门槛超时（秒）",
+    "description": "召回门槛超时（秒）（预留：召回门槛超时）",
     "type": "float",
     "hint": "",
     "default": 1.2
@@ -1759,19 +1801,19 @@
     "default": 1800
   },
   "core_consolidator_enabled": {
-    "description": "核心记忆定期整理",
+    "description": "核心记忆定期整理（预留：当前无定期整理任务）",
     "type": "bool",
     "hint": "",
     "default": false
   },
   "core_consolidator_interval_minutes": {
-    "description": "整理间隔（分钟）",
+    "description": "整理间隔（分钟）（预留：当前无定期整理任务）",
     "type": "int",
     "hint": "",
     "default": 0
   },
   "core_consolidator_lookback_hours": {
-    "description": "整理回看小时",
+    "description": "整理回看小时（预留：当前无定期整理任务）",
     "type": "int",
     "hint": "",
     "default": 48
@@ -1861,13 +1903,13 @@
     "default": 240
   },
   "inject_include_raw_events": {
-    "description": "注入原始事件",
+    "description": "注入原始事件（预留：注入原始事件）",
     "type": "bool",
     "hint": "",
     "default": false
   },
   "inject_temporal_aggregate_max_chars": {
-    "description": "时间聚合最大字数",
+    "description": "时间聚合最大字数（预留：时间聚合最大字数）",
     "type": "int",
     "hint": "",
     "default": 3600
@@ -1891,7 +1933,7 @@
     "default": true
   },
   "humanization_enabled": {
-    "description": "拟人化新鲜度表达",
+    "description": "拟人化新鲜度表达（预留：拟人化新鲜度表达）",
     "type": "bool",
     "hint": "",
     "default": true
@@ -2077,7 +2119,7 @@
     "default": false
   },
   "memory_rebuild_enabled": {
-    "description": "重建命令开关",
+    "description": "重建命令开关（预留：重建命令开关）",
     "type": "bool",
     "hint": "",
     "default": false
@@ -2165,6 +2207,66 @@
     "type": "int",
     "hint": "",
     "default": 3
+  },
+  "lili_history_max_events": {
+    "description": "lili 旧历史导入单会话最多事件数",
+    "type": "int",
+    "hint": "/companion import-lili 时每个会话最多迁移的历史消息条数。",
+    "default": 30
+  },
+  "tool_query_enabled": {
+    "description": "工具 query",
+    "type": "bool",
+    "hint": "LLM 工具 memory_query 的独立开关；关闭后模型不能按条件/包含归档查询记忆。",
+    "default": true
+  },
+  "tool_correct_enabled": {
+    "description": "工具 correct",
+    "type": "bool",
+    "hint": "LLM 工具 memory_correct 的独立开关；更正内容会新建记忆并走 supersedes 链。",
+    "default": true
+  },
+  "tool_core_memory_enabled": {
+    "description": "工具 core_memory",
+    "type": "bool",
+    "hint": "LLM 工具 memory_core_memory 的独立开关；还受 core_llm_management_enabled/mode 约束。",
+    "default": true
+  },
+  "tool_person_weight_enabled": {
+    "description": "工具 person_weight",
+    "type": "bool",
+    "hint": "LLM 工具 memory_person_weight 的独立开关；写入后影响人物卡权重。",
+    "default": true
+  },
+  "persona_weight_decay_half_life_days": {
+    "description": "人物卡权重半衰期（天）",
+    "type": "int",
+    "hint": "人物卡 weight 按 0.5^(未更新天数/半衰期) 衰减，用于排序与上限控制；<=0 视为不衰减。",
+    "default": 30
+  },
+  "retrieval_archived_score_factor": {
+    "description": "归档记忆的检索得分系数",
+    "type": "float",
+    "hint": "开启归档检索时，归档记忆得分乘以该系数（0–1），避免压过活跃记忆。",
+    "default": 0.35
+  },
+  "retrieval_rerank_circuit_threshold": {
+    "description": "重排连续失败熔断阈值（次）",
+    "type": "int",
+    "hint": "连续失败达到该次数后熔断重排，冷却期内跳过 LLM 重排；0 关闭熔断。",
+    "default": 3
+  },
+  "retrieval_rerank_circuit_cooldown_seconds": {
+    "description": "重排熔断冷却时间（秒）",
+    "type": "int",
+    "hint": "熔断后经过该冷却秒数才允许再次尝试 LLM 重排。",
+    "default": 300
+  },
+  "summary_auto_drain_limit_sessions": {
+    "description": "after_turn 自动补总结的会话数上限",
+    "type": "int",
+    "hint": "summary_auto_drain_enabled 开启时，每轮最多顺带补总结多少个积压会话（1–5）。",
+    "default": 2
   },
   "__group__E. 主动消息与群聊": {
     "description": "═══ E. 主动消息与群聊 ═══",
@@ -2265,7 +2367,7 @@
     "default": true
   },
   "greeting_opportunity_enabled": {
-    "description": "问候机会（M3）",
+    "description": "问候机会（M3）（预留：问候机会暂未实现）",
     "type": "bool",
     "hint": "",
     "default": true
@@ -2277,7 +2379,7 @@
     "default": true
   },
   "hook_request_budget_seconds": {
-    "description": "hook 请求预算（秒）",
+    "description": "hook 请求预算（秒）（预留：hook 请求预算）",
     "type": "float",
     "hint": "0=不限制。",
     "default": 0.0
@@ -2293,6 +2395,12 @@
     "type": "int",
     "hint": "",
     "default": 12000
+  },
+  "inject_activity_mode": {
+    "description": "当前活动/日程注入策略",
+    "type": "string",
+    "hint": "on_ask（默认）：只在用户问到「在干嘛/今天做了什么/睡了多久」等时，才注入当前活动与日程；always：每轮都注入；never：不注入活动/日程。每轮仍保留「手上还没做完的事」与身体状态。",
+    "default": "on_ask"
   },
   "__group__G. 桥接 / 面板 / 日志": {
     "description": "═══ G. 桥接 / 面板 / 日志 ═══",
@@ -2350,7 +2458,7 @@
     "default": false
   },
   "log_retrieval": {
-    "description": "日志：检索（M2）",
+    "description": "日志：检索（M2）（预留：当前统一使用 logger 日志）",
     "type": "bool",
     "hint": "",
     "default": false
@@ -2362,7 +2470,7 @@
     "default": false
   },
   "log_life": {
-    "description": "日志：生活状态",
+    "description": "日志：生活状态（预留：当前统一使用 logger 日志）",
     "type": "bool",
     "hint": "",
     "default": false
@@ -3164,5 +3272,47 @@
     "type": "string",
     "hint": "",
     "default": "aiocqhttp"
+  },
+  "send_retry_attempts": {
+    "description": "发送失败重试次数（每段）",
+    "type": "int",
+    "hint": "平台返回可重试错误（网络/限流/超时）时，每段最多重试的次数；0 表示不重试。",
+    "default": 1
+  },
+  "send_retry_interval_seconds": {
+    "description": "发送重试间隔（秒）",
+    "type": "float",
+    "hint": "两次发送重试之间的等待秒数。",
+    "default": 0.5
+  },
+  "platform_breaker_threshold": {
+    "description": "平台发送熔断阈值（次）",
+    "type": "int",
+    "hint": "同一平台在熔断窗口内累计发送失败达到该次数后，暂停向该平台主动发送。",
+    "default": 3
+  },
+  "platform_breaker_cooldown_seconds": {
+    "description": "平台发送熔断冷却（秒）",
+    "type": "int",
+    "hint": "平台熔断后等待多久再尝试发送。",
+    "default": 300
+  },
+  "group_min_urge": {
+    "description": "群聊触发最小冲动值",
+    "type": "float",
+    "hint": "群聊自动主动消息要求冲动值不低于该值（手动触发不受限）。",
+    "default": 0.5
+  },
+  "pre_send_quiet_recheck": {
+    "description": "发送前安静时段复核",
+    "type": "bool",
+    "hint": "生成完成后、真正发送前再次检查安静时段与平台熔断，命中则放弃本次发送并记账为 skipped。",
+    "default": true
+  },
+  "max_burst_parts": {
+    "description": "连发消息最多段数",
+    "type": "int",
+    "hint": "单条主动消息允许拆分为多段发送时的最大段数。",
+    "default": 4
   }
 }

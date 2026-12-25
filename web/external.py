@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, urlparse
 logger = logging.getLogger("astrbot_plugin_humanoid_companion")
 
 PLUGIN_NAME = "astrbot_plugin_humanoid_companion"
-_VERSION = "1.0.0-beta.10"
+_VERSION = "1.0.0-beta.11"
 
 
 def _q(query: dict[str, list[str]], key: str, default: str = "") -> str:

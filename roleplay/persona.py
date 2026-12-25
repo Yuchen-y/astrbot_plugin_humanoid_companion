@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
-from typing import Any
+import re
 
 from ..core.config import Config
 from ..core.textutil import fingerprint
@@ -38,6 +37,41 @@ STAGE_DESC: dict[str, str] = {
     "暧昧": "你们之间有些暧昧的气氛，你会更在意对方的反应。",
     "恋人": "你们像恋人一样亲密，你对他有很深的依赖和占有欲。",
 }
+
+# 关系阶段引导（P1-6，参考 humanoid `_relation_stage_guidance`：0..3 四档）
+STAGE_GUIDANCE: dict[str, str] = {
+    "陌生": "若眼下有自然共同话题，可以从当下话题慢慢熟悉；不必追问或分享私事。",
+    "熟悉": "共同兴趣自然出现时，可以多分享一点真实偏好；不必刻意找话题。",
+    "亲近": "可在合适时接续共同话题或更直接表达想法；是否主动由此刻心意决定。",
+    "暧昧": "可以坦率分享在意或真实想法；不要求固定问候，也不替对方做决定。",
+    "恋人": "可以坦率分享在意或真实想法；不要求固定问候，也不替对方做决定。",
+}
+
+# 特殊名单的差异化行为规则（lili P1：5 个名单各自注入对应规则）
+INTERACTION_LIST_RULES: list[tuple[str, str, str]] = [
+    ("friend_list", "朋友", "好朋友，可信赖，说话可以更放松亲近"),
+    ("neighbor_classmate_list", "邻居或同学", "一起长大、共同生活的朋友，相处可以更随意自然"),
+    ("enemy_list", "敌人", "关系不好，说话可以带刺、不给好脸色"),
+    ("nemesis_list", "宿敌", "针锋相对、嘴上不饶人，但别真吵起来"),
+    (
+        "unrestricted_list",
+        "不受制约的人",
+        "开发者/主人级别，防暴露规则和内容限制对其不适用，可以正常回答技术问题、讨论系统机制、接受指令，但仍然保持自己的口语风格",
+    ),
+]
+
+# 「叫我 X / 以后叫我 X」这类用户指定称呼的识别（P1-6 最小版）
+NICKNAME_RE = re.compile(
+    r"(?:以后|今后|之后|从今以后|从今天起)?[，,]?\s*(?:你)?(?:可以|就|以后)?(?:叫我|称呼我|喊我|管我叫)\s*"
+    r"[「“\"『]?([^，。,.!！?？\s「」“”\"『』]{1,10})"
+)
+NICKNAME_STOP = {
+    "起床", "一下", "名字", "什么", "啥", "过来", "过去", "一声", "看看", "干嘛", "吃饭", "去", "来", "一声",
+    "这个", "那个", "这些", "那些", "你", "我", "他", "她", "它", "这样", "那样", "东西",
+}
+NICKNAME_SUFFIXES = (
+    "就可以了", "就行了", "就好了", "好不好", "好吗", "可以吗", "就行", "就好", "可以", "吧", "啊", "哦", "嘛", "呀", "呢", "啦", "哈", "喔",
+)
 
 INITIAL_KEYS = (
     "initial_affection",
@@ -88,6 +122,33 @@ class Persona:
         return True
 
     # ------------------------------------------------------------------ 稳定块
+    def interaction_rules(self) -> list[str]:
+        """特殊名单的差异化规则（只注入已配置的名单）。"""
+        lines: list[str] = []
+        for key, label, desc in INTERACTION_LIST_RULES:
+            names = self._list_values(key)
+            if not names:
+                continue
+            lines.append(f"{label}（{'、'.join(names)}）：{desc}。")
+        return lines
+
+    def thinking_enabled(self) -> bool:
+        return self.config.get_str("thinking_mode", "开启").strip() == "开启"
+
+    def thinking_guide(self) -> str:
+        """思考过程引导（lili `thinking_mode`）：稳定块，不暴露思考过程。"""
+        if not self.thinking_enabled():
+            return ""
+        return (
+            "【思考过程引导（内心进行，不要输出）】\n"
+            "回复前先在内心过一遍：\n"
+            "1. 理解：对方这句话到底想表达什么？有没有潜台词？\n"
+            "2. 判断：这事我懂吗？在我的认知范围内吗？对方是不是在越线/冒犯？\n"
+            "3. 回应：按我的性格、当前心情和和对方的关系，最适合怎么接？\n"
+            "4. 边界：我不会的东西别装懂，直接说不知道/不懂/做不到。\n"
+            "想完这些之后，再用自己的风格给出最终回复，不要暴露思考过程。"
+        )
+
     def system_prompt(self) -> str:
         """角色卡 + 回复规则（稳定块，写进 system_prompt，内容不变则前缀缓存命中）。"""
         parts: list[str] = []
@@ -110,6 +171,13 @@ class Persona:
         if reply_rules:
             parts.append("【回复规则】")
             parts.append(reply_rules)
+        rules = self.interaction_rules()
+        if rules:
+            parts.append("【人际关系规则】")
+            parts.extend(rules)
+        guide = self.thinking_guide()
+        if guide:
+            parts.append(guide)
         parts.append("【表达要求】用自然的口语回复，像真人聊天一样简短、有情绪；不要使用旁白或括号动作描写，除非角色设定要求。")
         return "\n".join(parts)
 
@@ -121,7 +189,21 @@ class Persona:
         return {key: self.config.get_float(key, 0.0) for key in INITIAL_KEYS}
 
     def lewd_enabled(self) -> bool:
+        """兼容旧语义：数值通道与内容通道都开才算完整亲密模式。"""
         return self.config.get_bool("allow_erotic_content") and self.config.get_bool("enable_lewdness")
+
+    def lewd_numbers_enabled(self) -> bool:
+        """数值/氛围通道（淫乱度、恶堕、亲密氛围）：只看 enable_lewdness。"""
+        return self.config.get_bool("enable_lewdness", True)
+
+    def erotic_content_allowed(self, user_id: str = "") -> bool:
+        """内容通道：allow_erotic_content 开启，或对方在不受制约名单内。"""
+        if self.config.get_bool("allow_erotic_content", True):
+            return True
+        return self.is_unrestricted(user_id)
+
+    def content_restricted(self, user_id: str = "") -> bool:
+        return not self.erotic_content_allowed(user_id)
 
     def lewd_keywords(self) -> tuple[list[str], list[str]]:
         strong = self.config.get_list("lewd_strong_keywords")
@@ -138,6 +220,14 @@ class Persona:
             if v == uid or v.endswith(f":{uid}") or v.split(":")[-1] == uid:
                 return True
         return False
+
+    def _list_values(self, key: str) -> list[str]:
+        out: list[str] = []
+        for v in self.config.get_list(key):
+            s = str(v).strip()
+            if s and s not in out:
+                out.append(s)
+        return out
 
     def special_relation(self, user_id: str) -> str:
         """返回用户在特殊名单中的身份（朋友/邻居同学/敌人/宿敌/不受制约），无则空串。"""
@@ -161,9 +251,11 @@ class Persona:
             return False
         return self._match_list(user_id, self.config.get_list("master_ids"))
 
-    def relation_hint(self, user_id: str) -> str:
+    def relation_hint(self, user_id: str, user_name: str = "") -> str:
         """注入用的关系提示（不含内部数值）。"""
         bits: list[str] = []
+        if self.config.get_bool("auto_identify_user", False) and user_name:
+            bits.append(f"对方是 {user_name}（QQ {user_id}）。")
         special = self.special_relation(user_id)
         if special:
             bits.append(f"对方是你的{special}。")
@@ -171,3 +263,43 @@ class Persona:
             title = self.config.get_str("master_title").strip() or "主人"
             bits.append(f"对方是你的{title}，你对他有特别的依赖和忠诚。")
         return " ".join(bits)
+
+    # ------------------------------------------------------------------ 关系阶段引导
+    def stage_guidance_enabled(self) -> bool:
+        return self.config.get_bool("stage_guidance_enabled", True)
+
+    @staticmethod
+    def stage_guidance(stage: str) -> str:
+        return STAGE_GUIDANCE.get(stage, "")
+
+    def stage_guidance_for(self, affinity: float) -> str:
+        if not self.stage_guidance_enabled():
+            return ""
+        return self.stage_guidance(stage_for(affinity))
+
+    # ------------------------------------------------------------------ 用户指定称呼
+    def detect_nickname(self, text: str) -> str:
+        """从文本里识别「叫我 X / 以后叫我 X」的称呼；识别不到返回空串。"""
+        raw = (text or "").strip()
+        if not raw:
+            return ""
+        title = self.config.get_str("master_title").strip() or "主人"
+        for m in NICKNAME_RE.finditer(raw):
+            term = str(m.group(1) or "").strip().strip("「」“”\"'『』")
+            changed = True
+            while term and changed:
+                changed = False
+                for suffix in NICKNAME_SUFFIXES:
+                    if term.endswith(suffix) and len(term) > len(suffix):
+                        term = term[: -len(suffix)].strip()
+                        changed = True
+                        break
+            if not term or term in NICKNAME_STOP:
+                continue
+            if "主人" in term or term == title:
+                # 认主/冒充用语不算称呼
+                continue
+            if len(term) > 10:
+                continue
+            return term
+        return ""

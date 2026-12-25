@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import time as _time
 from typing import Any
 
-from ..core.textutil import truncate_tokens
+from ..core.textutil import truncate, truncate_tokens
 from .audience import (
     RecallContext,
     cfg_flag,
@@ -50,6 +52,38 @@ class CoreMemoryManager:
 
     def now(self) -> int:
         return self.store.now()
+
+    # ------------------------------------------------------------------ 约束
+    def _filter_patterns(self) -> list[re.Pattern[str]]:
+        """core_content_filter_patterns：逗号/换行分隔的正则；命中则禁止进入核心记忆。"""
+        raw = self._str("core_content_filter_patterns", "")
+        out: list[re.Pattern[str]] = []
+        for part in re.split(r"[,，\n;；]+", raw or ""):
+            part = part.strip()
+            if not part:
+                continue
+            try:
+                out.append(re.compile(part))
+            except Exception:
+                continue
+        return out
+
+    def _filtered(self, text: str) -> bool:
+        for pat in self._filter_patterns():
+            try:
+                if pat.search(str(text or "")):
+                    return True
+            except Exception:
+                continue
+        return False
+
+    def _block_text(self, content: str) -> str:
+        """按 core_max_block_chars 裁剪单块内容（0=不限）。"""
+        limit = max(0, self._int("core_max_block_chars", 0))
+        text = str(content or "").strip()
+        if limit > 0:
+            text = truncate(text, limit)
+        return text
 
     # ------------------------------------------------------------------ 可见块
     def visible_blocks(self, role_id: str, ctx: RecallContext, *, user_id: str = "") -> list[dict[str, Any]]:
@@ -93,15 +127,25 @@ class CoreMemoryManager:
         blocks = self.visible_blocks(role_id, ctx, user_id=user_id)
         if not blocks:
             return ""
+        include_date = self._flag("core_include_updated_date", False)
         lines: list[str] = []
         for b in blocks[: self._int("core_max_blocks", 12)]:
-            content = str(b.get("content") or "").strip()
+            content = self._block_text(str(b.get("content") or ""))
             if not content:
                 continue
-            lines.append(f"- {content}")
+            if self._filtered(content):
+                continue
+            if include_date:
+                updated = int(b.get("updated_at") or b.get("created_at") or 0)
+                lines.append(f"- {content}（更新于 {_date_text(updated)}）" if updated else f"- {content}")
+            else:
+                lines.append(f"- {content}")
         if not lines:
             return ""
         text = "你长期记住的事：\n" + "\n".join(lines)
+        max_chars = max(0, self._int("core_max_chars", 1200))
+        if max_chars > 0:
+            text = truncate(text, max_chars)
         return truncate_tokens(text, max_tokens) if max_tokens > 0 else text
 
     # ------------------------------------------------------------------ 快照（会话冻结）
@@ -162,6 +206,8 @@ class CoreMemoryManager:
             content = str(r["content"] or "").strip()
             if not content or content in existing_contents:
                 continue
+            if self._filtered(content):
+                continue
             sal = float(r["salience"] or 0.0)
             imp = float(r["importance"] or 0.0)
             if max(sal, imp) < min_sal:
@@ -169,10 +215,13 @@ class CoreMemoryManager:
             label = f"auto:{int(r['id'])}"
             if label in existing_labels:
                 continue
+            content = self._block_text(content)
+            if not content or self._filtered(content) or content in existing_contents:
+                continue
             self.store.upsert_core_block(
                 role_id,
                 label=label,
-                content=content[:200],
+                content=content,
                 user_id=str(r["subject_user_id"] or "") if str(r["audience"]) == "user" else "",
                 salience=max(0.3, min(1.0, max(sal, imp))),
                 pinned=False,
@@ -225,6 +274,11 @@ class CoreMemoryManager:
             content = str(b.get("content") or "").strip()
             if not content:
                 continue
+            if self._filtered(content):
+                continue
+            content = self._block_text(content)
+            if not content or self._filtered(content):
+                continue
             label = str(b.get("label") or "核心").strip()[:40]
             try:
                 sal = float(b.get("salience", 0.5))
@@ -233,7 +287,7 @@ class CoreMemoryManager:
             self.store.upsert_core_block(
                 role_id,
                 label=label,
-                content=content[:200],
+                content=content,
                 salience=max(0.0, min(1.0, sal)),
                 pinned=bool(b.get("pinned", False)),
                 sensitivity="normal",
@@ -256,6 +310,9 @@ class CoreMemoryManager:
         salience: float = 0.6,
         pinned: bool = False,
     ) -> int:
+        content = self._block_text(content)
+        if not content or self._filtered(content):
+            return 0
         return self.store.upsert_core_block(
             role_id,
             label=label,
@@ -273,3 +330,10 @@ class CoreMemoryManager:
 
     def pin(self, block_id: int, pinned: bool = True) -> None:
         self.store.set_core_block_pin(block_id, pinned)
+
+
+def _date_text(ts: int) -> str:
+    try:
+        return _time.strftime("%Y-%m-%d", _time.localtime(int(ts)))
+    except Exception:
+        return ""

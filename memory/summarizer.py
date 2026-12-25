@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..core.provider import parse_json_object
-from ..core.textutil import truncate
+from ..core.textutil import estimate_tokens, truncate
 from .audience import cfg_flag, cfg_int, cfg_str, derive_audience, parse_umo
 from .classify import (
     classify_assertion,
@@ -92,6 +92,71 @@ class Summarizer:
         return self.store.now()
 
     # ------------------------------------------------------------------ 触发判定
+    def _coalesce_ready(self, role_id: str, umo: str) -> tuple[bool, str]:
+        """静默合并：会话仍在持续时等待 quiet 秒；超过 max_wait 则强制触发。"""
+        quiet = max(0, self._int("summary_coalesce_quiet_seconds", 0))
+        if quiet <= 0:
+            return True, "ok"
+        t = self.now()
+        try:
+            rows = self.store.recent_events(role_id, umo, limit=1, unsummarized=False)
+        except Exception:
+            rows = []
+        last_ts = int(rows[-1]["ts"] or 0) if rows else 0
+        if not last_ts or (t - last_ts) >= quiet:
+            return True, "ok"
+        max_wait = max(0, self._int("summary_coalesce_max_wait_seconds", 600))
+        if max_wait > 0:
+            try:
+                pending = self.store.recent_events(role_id, umo, limit=500, unsummarized=True)
+            except Exception:
+                pending = []
+            first_ts = int(pending[0]["ts"] or 0) if pending else 0
+            if first_ts and (t - first_ts) >= max_wait:
+                return True, "ok"
+        return False, "COALESCING"
+
+    def _day_key(self) -> str:
+        return self.clock.day_key(self.now()) if hasattr(self.clock, "day_key") else str(self.now() // 86400)
+
+    def _token_budget_ok(self) -> bool:
+        limit = max(0, self._int("summary_daily_max_tokens", 0))
+        if limit <= 0:
+            return True
+        return self._day_budget_used() < limit
+
+    def _day_budget_used(self) -> int:
+        meta = self.db.get_meta(f"memory.summary_tokens.{self._day_key()}", {}) or {}
+        return int(meta.get("tokens", 0) or 0) if isinstance(meta, dict) else 0
+
+    def _bump_tokens(self, tokens: int, prompt_tokens: int = 0) -> None:
+        total = max(0, int(tokens or 0)) + max(0, int(prompt_tokens or 0))
+        if total <= 0:
+            return
+        try:
+            key = f"memory.summary_tokens.{self._day_key()}"
+            meta = self.db.get_meta(key, {}) or {}
+            if not isinstance(meta, dict):
+                meta = {}
+            meta["tokens"] = int(meta.get("tokens", 0) or 0) + total
+            self.db.set_meta(key, meta)
+        except Exception:
+            pass
+
+    def _worthwhile(self, events: list[Any]) -> bool:
+        """价值门控：全是低信息寒暄时不做总结（force 或关闭开关时跳过）。"""
+        if not self._flag("summary_worthiness_gate_enabled", True):
+            return True
+        from .guards import is_low_information
+
+        for ev in events:
+            text = str(ev["text"] or "").strip()
+            if not text:
+                continue
+            if len(text) >= 2 and not is_low_information(text):
+                return True
+        return False
+
     def should_summarize(self, role_id: str, umo: str) -> tuple[bool, str]:
         if not self._flag("memory_enabled", True):
             return False, "DISABLED"
@@ -100,14 +165,16 @@ class Summarizer:
         unsummarized = self.store.count_unsummarized(role_id, umo)
         min_events = max(1, self._int("summary_min_events", 8))
         if unsummarized >= min_events:
-            return True, "min_events"
+            ok, why = self._coalesce_ready(role_id, umo)
+            return (True, "min_events") if ok else (False, why)
         if unsummarized <= 0:
             return False, "NO_EVENTS"
         interval = max(1, self._int("summary_trigger_interval_minutes", 30)) * 60
         last = self.store.last_summary(role_id, umo)
         last_ts = int(last["created_at"]) if last is not None else 0
         if self.now() - last_ts >= interval:
-            return True, "interval"
+            ok, why = self._coalesce_ready(role_id, umo)
+            return (True, "interval") if ok else (False, why)
         return False, "NOT_ENOUGH"
 
     # ------------------------------------------------------------------ 熔断/隔离
@@ -172,6 +239,7 @@ class Summarizer:
         *,
         cross_ctx: list[dict[str, Any]] | None = None,
         recent: list[str] | None = None,
+        segments: list[list[Any]] | None = None,
     ) -> str:
         _p, _mt, sid = parse_umo(umo)
         channel = "group" if "Group" in str(umo) else "private"
@@ -188,12 +256,41 @@ class Summarizer:
                 who = "你" if c.get("is_bot") else f"用户{c.get('sender_id', '')}"
                 lines.append(f"- [{c.get('channel')}] {who}: {truncate(str(c.get('text') or ''), 120)}")
         lines.append("待整理的事件（按时间顺序）：")
-        for ev in events:
-            who = "你(角色)" if int(ev["is_bot"] or 0) else f"用户{ev['user_id']}"
-            t = int(ev["ts"] or 0)
-            text = truncate(str(ev["text"] or ""), 300)
-            lines.append(f"[{t}] {who}: {text}")
+        segs = segments if segments else [events]
+        for idx, seg in enumerate(segs):
+            if len(segs) > 1:
+                lines.append(f"—— 话题段 {idx + 1} ——")
+            for ev in seg:
+                who = "你(角色)" if int(ev["is_bot"] or 0) else f"用户{ev['user_id']}"
+                t = int(ev["ts"] or 0)
+                text = truncate(str(ev["text"] or ""), 300)
+                lines.append(f"[{t}] {who}: {text}")
         return "\n".join(lines)
+
+    def _segment_events(self, events: list[Any]) -> list[list[Any]]:
+        """话题分段：时间间隔 >= 30 分钟或出现换话题提示词时切段。"""
+        if not events:
+            return []
+        cues = ("另外", "对了", "还有一件事", "换个话题", "再说一个", "顺便", "话说")
+        segs: list[list[Any]] = []
+        cur: list[Any] = []
+        for ev in events:
+            text = str(ev["text"] or "")
+            ts = int(ev["ts"] or 0)
+            new_seg = False
+            if cur:
+                prev_ts = int(cur[-1]["ts"] or 0)
+                if ts and prev_ts and (ts - prev_ts) >= 1800:
+                    new_seg = True
+                if any(c in text for c in cues):
+                    new_seg = True
+            if new_seg and cur:
+                segs.append(cur)
+                cur = []
+            cur.append(ev)
+        if cur:
+            segs.append(cur)
+        return segs or [events]
 
     # ------------------------------------------------------------------ 解析
     def _parse(self, text: str) -> dict[str, Any]:
@@ -201,7 +298,8 @@ class Summarizer:
         if isinstance(data, dict):
             return data
         # 兜底：只拿到文本摘要
-        return {"summary": str(text or "").strip()[:1200], "assertions": []}
+        max_summary = max(50, self._int("summary_max_summary_chars", 1200))
+        return {"summary": str(text or "").strip()[:max_summary], "assertions": []}
 
     # ------------------------------------------------------------------ 主流程
     async def summarize(
@@ -228,6 +326,9 @@ class Summarizer:
             return out
         if not force and not self._rate_ok(umo):
             out.reason = "RATE_LIMITED"
+            return out
+        if not force and not self._token_budget_ok():
+            out.reason = "DAILY_TOKEN_LIMIT"
             return out
         if not force:
             ok, why = self.should_summarize(role_id, umo)
@@ -261,6 +362,10 @@ class Summarizer:
             selected.append(ev)
         events = selected
 
+        if not force and not self._worthwhile(events):
+            out.reason = "NOT_WORTHY"
+            return out
+
         cross_ctx: list[dict[str, Any]] = []
         if self._flag("cross_window_recent_continuity_enabled", True):
             try:
@@ -281,7 +386,13 @@ class Summarizer:
             except Exception:
                 recent = []
 
-        prompt = self.build_prompt(role_id, umo, events, cross_ctx=cross_ctx, recent=recent)
+        segments: list[list[Any]] | None = None
+        if self._flag("summary_topic_segmentation_enabled", True):
+            try:
+                segments = self._segment_events(events)
+            except Exception:
+                segments = None
+        prompt = self.build_prompt(role_id, umo, events, cross_ctx=cross_ctx, recent=recent, segments=segments)
         if len(prompt) > max_chars + 2000:
             prompt = prompt[: max_chars + 2000]
 
@@ -291,6 +402,8 @@ class Summarizer:
         raw_text = ""
         tokens = 0
         model = ""
+        day_budget_before = self._day_budget_used()
+        prompt_tokens = int(estimate_tokens(prompt) or 0)
         for attempt in range(max_retries + 1):
             self._bump_calls(umo)
             try:
@@ -323,9 +436,15 @@ class Summarizer:
             return out
 
         self._reset_failure(umo)
+        try:
+            self._bump_tokens(tokens, prompt_tokens)
+        except Exception:
+            pass
         parsed = self._parse(raw_text)
-        summary_text = redact_sensitive(str(parsed.get("summary") or "").strip(), self.config)[:1200]
-        self_exp = redact_sensitive(str(parsed.get("self_experience") or "").strip(), self.config)[:200]
+        max_summary = max(50, self._int("summary_max_summary_chars", 1200))
+        max_self = max(20, self._int("summary_self_experience_max_chars", 200))
+        summary_text = redact_sensitive(str(parsed.get("summary") or "").strip(), self.config)[:max_summary]
+        self_exp = redact_sensitive(str(parsed.get("self_experience") or "").strip(), self.config)[:max_self]
         topics = [str(t) for t in (parsed.get("topics") or []) if str(t).strip()][:10]
 
         channel = "group" if "Group" in str(umo) else "private"
@@ -364,12 +483,15 @@ class Summarizer:
             raw_assertions = []
         max_per_batch = max(1, self._int("assertions_max_per_batch", 6))
         source_text = "\n".join(str(e["text"] or "") for e in events)
+        evidence_n = max(0, self._int("summary_evidence_events", 12))
+        evidence_ids = [int(e["id"]) for e in (events[-evidence_n:] if evidence_n > 0 else events)]
         min_conf = float(self._int("write_min_confidence", 0) or 0)
         try:
             min_conf = float(self._str("write_min_confidence", "0.55") or 0.55)
         except Exception:
             min_conf = 0.55
-        for item in raw_assertions[:max_per_batch]:
+        assertions_on = self._flag("assertions_enabled", True)
+        for item in (raw_assertions if assertions_on else [])[:max_per_batch]:
             if not isinstance(item, dict):
                 continue
             item = dict(item)
@@ -393,7 +515,7 @@ class Summarizer:
                     peer_id=peer_id,
                     platform=_p,
                     sender_id=item.get("subject_id") or primary_user,
-                    event_ids=[int(e["id"]) for e in events],
+                    event_ids=evidence_ids,
                     source="summary",
                     ts=self.now(),
                 )
@@ -492,7 +614,7 @@ class Summarizer:
                     peer_id=peer_id,
                     platform=_p,
                     sender_id="",
-                    event_ids=[int(e["id"]) for e in events],
+                    event_ids=evidence_ids,
                     source="self_experience",
                     ts=self.now(),
                 )

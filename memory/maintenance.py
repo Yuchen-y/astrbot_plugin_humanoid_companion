@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from pathlib import Path
 from typing import Any
@@ -65,6 +66,12 @@ class Maintenance:
         last = int(self._meta(key, 0) or 0)
         return now - last >= interval_seconds
 
+    def _audit(self, action: str, detail: str = "") -> None:
+        try:
+            self.db.add_audit("memory", str(action), str(detail)[:500])
+        except Exception:
+            pass
+
     # ------------------------------------------------------------------ 衰减
     def score_percent(self, mem: Any, now: int | None = None) -> int:
         """0–100 的「记忆温度」：新鲜度 * 重要度 + 强化加成。"""
@@ -98,16 +105,49 @@ class Maintenance:
         floor = self._int("decay_fade_floor_percent", DEFAULT_DECAY_FADE_FLOOR)
         scan = max(1, self._int("decay_scan_limit", DEFAULT_DECAY_SCAN_LIMIT))
         archive_no_summary = self._flag("decay_archive_without_summary", False)
+        heat_on = self._flag("reinforcement_heat_decay_enabled", True)
+        heat_half_life = max(1, self._int("reinforcement_heat_half_life_days", 30))
+        summary_chars = max(0, self._int("decay_summary_chars", DEFAULT_DECAY_SUMMARY_CHARS))
         rows = self.db._query(
             """SELECT * FROM memories WHERE role_id=? AND status='active'
                ORDER BY importance ASC, occurred_at ASC LIMIT ?""",
             (role_id, scan),
         )
-        scanned = archived = faded = 0
+        scanned = archived = faded = heat_decayed = 0
+        archived_ids: list[int] = []
         for row in rows:
             scanned += 1
             mem = self.store.get_memory(int(row["id"]))
             if mem is None:
+                continue
+            # 归档保护：印记/置顶/显式保护标记的记忆不参与衰减归档
+            meta0 = mem.meta if isinstance(mem.meta, dict) else {}
+            if meta0.get("pinned") or meta0.get("imprint") or meta0.get("protect_from_decay"):
+                continue
+            # 强化热度衰减：按上次衰减时间推进，避免重复调用叠加
+            if heat_on and float(mem.reinforcement or 0.0) > 0:
+                try:
+                    meta = dict(mem.meta or {})
+                    base_ts = (
+                        int(meta.get("heat_decay_ts", 0) or 0)
+                        or int(mem.last_recalled_at or 0)
+                        or int(mem.created_at or 0)
+                        or t
+                    )
+                    days = max(0.0, (t - base_ts) / 86400.0)
+                    if days > 0:
+                        new_r = float(mem.reinforcement or 0.0) * (0.5 ** (days / float(heat_half_life)))
+                        new_r = max(0.0, min(1.0, new_r))
+                        if not dry_run and abs(new_r - float(mem.reinforcement or 0.0)) > 1e-4:
+                            meta["heat_decay_ts"] = t
+                            mem.meta = meta
+                            mem.reinforcement = new_r
+                            self.store.save_memory(mem)
+                            heat_decayed += 1
+                except Exception:
+                    pass
+            # 高重要度记忆免于衰减归档（decay_max_importance_percent，0–100）
+            if max_imp > 0 and int(round(float(mem.importance or 0.0) * 100)) > max_imp:
                 continue
             occurred = int(mem.occurred_at or mem.created_at or t)
             last_seen = int(mem.last_recalled_at or 0) or occurred
@@ -134,7 +174,11 @@ class Maintenance:
             if archive_no_summary or has_summary:
                 if not dry_run:
                     mem.status = "archived"
+                    mem.archived_at = t
+                    if summary_chars > 0 and not str(mem.summary or "").strip():
+                        mem.summary = truncate(str(mem.content or ""), summary_chars)
                     self.store.save_memory(mem)
+                    archived_ids.append(int(mem.id))
                 archived += 1
             else:
                 if not dry_run:
@@ -146,7 +190,19 @@ class Maintenance:
                         pass
                 faded += 1
         self._set_meta(f"memory.decay.{role_id}", t)
-        return {"ok": True, "scanned": scanned, "archived": archived, "faded": faded}
+        if not dry_run:
+            self._audit(
+                "decay",
+                f"role={role_id} scanned={scanned} archived={archived} faded={faded} heat={heat_decayed}"
+                + (f" ids={archived_ids[:20]}" if archived_ids else ""),
+            )
+        return {
+            "ok": True,
+            "scanned": scanned,
+            "archived": archived,
+            "faded": faded,
+            "heat_decayed": heat_decayed,
+        }
 
     # ------------------------------------------------------------------ 保留期清理
     def retention(self, *, now: int | None = None, dry_run: bool = False) -> dict[str, Any]:
@@ -208,8 +264,77 @@ class Maintenance:
         except Exception as exc:
             return {"ok": False, "reason": "DB_ERROR", "detail": str(exc)}
         self._set_meta("memory.backup_day", day_key)
+        self._audit("backup", f"path={path} forced={bool(force)}")
         removed = self._prune_backups(dest_dir)
         return {"ok": True, "path": str(path), "removed": removed, "day": day_key}
+
+    # ------------------------------------------------------------------ 备份校验/恢复
+    def _backups_dir(self) -> Path:
+        base = self.data_dir if self.data_dir is not None else Path(getattr(self.db, "path", ".")).parent
+        return base / "backups"
+
+    def list_backups(self) -> list[str]:
+        d = self._backups_dir()
+        try:
+            return [str(p) for p in sorted(d.glob("companion_*.db"), key=lambda p: p.stat().st_mtime, reverse=True)]
+        except Exception:
+            return []
+
+    def _resolve_backup(self, path: str = "") -> Path | None:
+        if path:
+            p = Path(path)
+            if not p.is_absolute():
+                cand = self._backups_dir() / path
+                p = cand if cand.exists() else p
+            return p if p.exists() else None
+        files = self.list_backups()
+        return Path(files[0]) if files else None
+
+    def verify_backup(self, path: str = "") -> dict[str, Any]:
+        """校验备份文件（默认最新一份）：integrity_check + 关键表是否齐全。"""
+        p = self._resolve_backup(path)
+        if p is None:
+            return {"ok": False, "reason": "NOT_FOUND", "path": str(path or "")}
+        out: dict[str, Any] = {"ok": False, "path": str(p), "size": 0, "tables": []}
+        try:
+            out["size"] = int(p.stat().st_size)
+            con = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+            try:
+                row = con.execute("PRAGMA integrity_check").fetchone()
+                out["integrity"] = str(row[0]) if row else ""
+                tables = [
+                    str(r[0])
+                    for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+                ]
+                out["tables"] = tables
+                required = ("memories", "events", "summaries")
+                out["missing_tables"] = [t for t in required if t not in tables]
+                out["ok"] = str(out.get("integrity", "")).lower() == "ok" and not out["missing_tables"]
+            finally:
+                con.close()
+        except Exception as exc:
+            out["reason"] = "VERIFY_ERROR"
+            out["detail"] = str(exc)
+        self._audit("backup_verify", f"path={p} ok={out.get('ok')}")
+        return out
+
+    def restore_backup(self, path: str = "", *, now: int | None = None) -> dict[str, Any]:
+        """校验后从备份恢复当前数据库（会覆盖当前库，调用方需确认）。"""
+        p = self._resolve_backup(path)
+        if p is None:
+            return {"ok": False, "reason": "NOT_FOUND", "path": str(path or "")}
+        check = self.verify_backup(str(p))
+        if not check.get("ok"):
+            return {"ok": False, "reason": "VERIFY_FAILED", "path": str(p), "verify": check}
+        try:
+            fn = getattr(self.db, "copy_from", None)
+            if not callable(fn):
+                return {"ok": False, "reason": "UNSUPPORTED", "path": str(p)}
+            fn(p)
+        except Exception as exc:
+            return {"ok": False, "reason": "RESTORE_ERROR", "path": str(p), "detail": str(exc)}
+        self._audit("backup_restore", f"path={p}")
+        return {"ok": True, "path": str(p), "tables": check.get("tables", [])}
 
     def _prune_backups(self, dest_dir: Path) -> int:
         keep_days = self._int("backup_retention_days", DEFAULT_BACKUP_RETENTION_DAYS)

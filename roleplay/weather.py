@@ -1,10 +1,15 @@
-"""天气：可选外部接口（wttr.in），带缓存与超时；失败静默。"""
+"""天气：可选外部接口（wttr.in / OpenWeatherMap），带缓存与超时；失败静默。
+
+P1-7：`weather_affects_body` 让天气真正影响身体——
+- `effect()` 把缓存的天气文本归类为 rain/snow/cold/hot/sunny，给出精力消耗倍率、
+  精力折扣与一句体感提示；
+- 雨天/雪天/冷天/热天消耗更快、显示的精力更低，冷天提示加衣（由 BodyManager 使用）。
+"""
 
 from __future__ import annotations
 
-import json
 import logging
-import time
+import re
 import urllib.parse
 from typing import Any
 
@@ -13,9 +18,126 @@ from ..core.db import Database
 
 logger = logging.getLogger("astrbot_plugin_humanoid_companion")
 
+# 天气类型 → 对身体的影响参数
+# energy_factor: 每轮精力消耗倍率（>1 消耗更快 = 恢复更慢）
+# energy_penalty: 显示精力时扣掉的数值（体感上的“沉/乏”）
+# social_factor: 社交意愿消耗倍率
+# line: 注入到身体块的一句体感提示
+# advice: 附加在提示后的生活化提醒（可空）
+WEATHER_EFFECTS: dict[str, dict[str, Any]] = {
+    "rain": {
+        "label": "雨",
+        "energy_factor": 1.25,
+        "energy_penalty": 6.0,
+        "social_factor": 1.1,
+        "line": "今天在下雨，身体有点发沉，精力恢复得慢一些。",
+        "advice": "出门记得带伞。",
+    },
+    "snow": {
+        "label": "雪",
+        "energy_factor": 1.3,
+        "energy_penalty": 8.0,
+        "social_factor": 1.15,
+        "line": "外面下雪了，冷得手脚发凉，更想窝在屋里。",
+        "advice": "出门要穿厚一点。",
+    },
+    "cold": {
+        "label": "冷",
+        "energy_factor": 1.2,
+        "energy_penalty": 5.0,
+        "social_factor": 1.05,
+        "line": "天有点冷，身体懒得动，精力恢复得慢一些。",
+        "advice": "记得多穿点，别着凉。",
+    },
+    "hot": {
+        "label": "热",
+        "energy_factor": 1.15,
+        "energy_penalty": 4.0,
+        "social_factor": 0.95,
+        "line": "天气挺热的，容易没精神，有点懒洋洋的。",
+        "advice": "记得多喝水。",
+    },
+    "sunny": {
+        "label": "晴",
+        "energy_factor": 0.9,
+        "energy_penalty": -3.0,
+        "social_factor": 0.95,
+        "line": "天气不错，晒了太阳，精神好了一些。",
+        "advice": "",
+    },
+}
+
+_NEUTRAL: dict[str, Any] = {
+    "kind": "",
+    "label": "",
+    "energy_factor": 1.0,
+    "energy_penalty": 0.0,
+    "social_factor": 1.0,
+    "line": "",
+    "advice": "",
+    "temp": None,
+}
+
+_TEMP_RE = re.compile(r"(-?\d+(?:\.\d+)?)\s*°")
+
+
+def kind_of(text: str) -> str:
+    """把天气文本归类为 rain/snow/cold/hot/sunny；认不出返回 ""。"""
+    t = str(text or "")
+    if not t.strip():
+        return ""
+    if any(w in t for w in ("雨", "雷", "阵雨", "暴雨")):
+        return "rain"
+    if any(w in t for w in ("雪", "冰雹", "结冰")):
+        return "snow"
+    temp: float | None = None
+    m = _TEMP_RE.search(t)
+    if m:
+        try:
+            temp = float(m.group(1))
+        except ValueError:
+            temp = None
+    if temp is not None and temp >= 30:
+        return "hot"
+    if temp is not None and temp <= 5:
+        return "cold"
+    if any(w in t for w in ("热", "闷", "高温")):
+        return "hot"
+    if any(w in t for w in ("冷", "寒", "低温")):
+        return "cold"
+    if "晴" in t:
+        return "sunny"
+    return ""
+
+
+def effect_for_text(text: str) -> dict[str, Any]:
+    """由天气文本推导对身体的影响参数（纯函数，便于测试）。"""
+    kind = kind_of(text)
+    if not kind:
+        out = dict(_NEUTRAL)
+        m = _TEMP_RE.search(str(text or ""))
+        if m:
+            try:
+                out["temp"] = float(m.group(1))
+            except ValueError:
+                pass
+        return out
+    base = WEATHER_EFFECTS[kind]
+    out = dict(base)
+    out["kind"] = kind
+    m = _TEMP_RE.search(str(text or ""))
+    if m:
+        try:
+            out["temp"] = float(m.group(1))
+        except ValueError:
+            pass
+    else:
+        out["temp"] = None
+    return out
+
 
 class WeatherManager:
-    """天气信息（可选）。不配置 weather_location 时只使用 city/时区，不发起网络请求。"""
+    """天气信息（可选）。不配置 weather_location / city 时只使用缓存，不发起网络请求。"""
 
     def __init__(self, config: Config, db: Database, clock: Any) -> None:
         self.config = config
@@ -27,6 +149,9 @@ class WeatherManager:
         if loc:
             return loc
         return self.config.get_str("city").strip()
+
+    def api_key(self) -> str:
+        return self.config.get_str("weather_api_key").strip()
 
     def cached(self, role_id: str) -> dict[str, Any]:
         raw = self.db.get_meta(f"weather:{role_id}")
@@ -51,20 +176,63 @@ class WeatherManager:
         interval = max(5, self.config.get_int("weather_refresh_minutes", 60)) * 60
         return ts - last >= interval
 
+    # ------------------------------------------------------------------ 对身体的影响（P1-7）
+    def effect(self, role_id: str, now: int | None = None) -> dict[str, Any]:
+        """当前天气对身体的体感/消耗影响；未启用或天气未知时返回中性值。"""
+        out = dict(_NEUTRAL)
+        if not self.config.get_bool("weather_enabled", True):
+            return out
+        txt = self.text(role_id)
+        if not txt:
+            return out
+        eff = effect_for_text(txt)
+        if not self.config.get_bool("weather_affects_body", True):
+            # 只保留类型/温度，影响归零
+            eff["energy_factor"] = 1.0
+            eff["energy_penalty"] = 0.0
+            eff["social_factor"] = 1.0
+            eff["line"] = ""
+            eff["advice"] = ""
+        out.update(eff)
+        return out
+
+    def body_line(self, role_id: str, now: int | None = None) -> str:
+        """供身体块追加的一句体感提示（含加衣/带伞提醒）。"""
+        eff = self.effect(role_id, now)
+        line = str(eff.get("line", "") or "")
+        advice = str(eff.get("advice", "") or "")
+        if line and advice:
+            return line + advice
+        return line
+
+    # ------------------------------------------------------------------ 拉取
     async def refresh(self, role_id: str, now: int | None = None) -> str:
-        """调用 wttr.in 获取当前天气；失败保留旧缓存并返回空。"""
+        """获取当前天气；配置了 weather_api_key 用 OpenWeatherMap，否则用 wttr.in。
+
+        失败保留旧缓存并返回空。
+        """
         if not self.should_refresh(role_id, now):
             return self.text(role_id)
         loc = self.location()
         if not loc:
             return ""
         ts = int(now if now is not None else self.clock.ts())
-        url = "https://wttr.in/" + urllib.parse.quote(loc) + "?format=j1&lang=zh"
         timeout = 8.0
         proxy = self.config.get_str("weather_proxy").strip()
+        key = self.api_key()
+        if key:
+            url = (
+                "https://api.openweathermap.org/data/2.5/weather?q="
+                + urllib.parse.quote(loc)
+                + "&appid="
+                + urllib.parse.quote(key)
+                + "&units=metric&lang=zh_cn"
+            )
+            parser = self._parse_owm
+        else:
+            url = "https://wttr.in/" + urllib.parse.quote(loc) + "?format=j1&lang=zh"
+            parser = self._parse
         try:
-            import asyncio
-
             import aiohttp
 
             kwargs: dict[str, Any] = {"timeout": aiohttp.ClientTimeout(total=timeout)}
@@ -76,7 +244,7 @@ class WeatherManager:
                         logger.debug("天气接口返回 %s", resp.status)
                         return self.text(role_id)
                     payload = await resp.json(content_type=None)
-            text = self._parse(payload)
+            text = parser(payload)
             if text:
                 self.db.set_meta(f"weather:{role_id}", {"text": text, "ts": ts, "location": loc})
                 return text
@@ -104,6 +272,37 @@ class WeatherManager:
                 bits.append(f"{temp}°C")
             if feels != "" and feels != temp:
                 bits.append(f"体感{feels}°C")
+            if humidity != "":
+                bits.append(f"湿度{humidity}%")
+            return "，".join(bits)
+        except Exception:
+            return ""
+
+    @staticmethod
+    def _parse_owm(payload: Any) -> str:
+        """解析 OpenWeatherMap current weather 负载。"""
+        try:
+            if not isinstance(payload, dict):
+                return ""
+            weather = (payload.get("weather") or [{}])[0]
+            desc = str(weather.get("description", "") or "")
+            main = payload.get("main") or {}
+            temp = main.get("temp", "")
+            feels = main.get("feels_like", "")
+            humidity = main.get("humidity", "")
+            bits: list[str] = []
+            if desc:
+                bits.append(desc)
+            if temp != "":
+                try:
+                    bits.append(f"{round(float(temp))}°C")
+                except (TypeError, ValueError):
+                    pass
+            if feels != "" and feels != temp:
+                try:
+                    bits.append(f"体感{round(float(feels))}°C")
+                except (TypeError, ValueError):
+                    pass
             if humidity != "":
                 bits.append(f"湿度{humidity}%")
             return "，".join(bits)

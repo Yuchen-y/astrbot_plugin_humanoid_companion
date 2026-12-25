@@ -9,10 +9,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from ..core.textutil import truncate_tokens
+from ..core.textutil import truncate, truncate_tokens
 from .audience import (
     RecallContext,
     cfg_flag,
+    cfg_float,
     cfg_int,
     cfg_str,
     decide_visibility,
@@ -39,6 +40,9 @@ class PersonaMemory:
     def _int(self, key: str, default: int = 0) -> int:
         return cfg_int(self.config, key, default)
 
+    def _float(self, key: str, default: float = 0.0) -> float:
+        return cfg_float(self.config, key, default)
+
     def _str(self, key: str, default: str = "") -> str:
         return cfg_str(self.config, key, default)
 
@@ -46,10 +50,11 @@ class PersonaMemory:
         return self.store.now()
 
     # ------------------------------------------------------------------ 权重
-    def weight_for(self, role_id: str, user_id: str) -> float:
-        """0–100 的人物分量（影响检索与人物卡排序）。"""
+    def weight_for(self, role_id: str, user_id: str, *, now: int | None = None) -> float:
+        """0–100 的人物分量（影响检索与人物卡排序）；随未更新时长半衰衰减。"""
         if not self._flag("persona_weight_enabled", True):
             return 0.0
+        t = int(now if now is not None else self.now())
         card = self.store.get_persona_card(role_id, user_id)
         base = 0.0
         if card is not None:
@@ -57,6 +62,13 @@ class PersonaMemory:
                 base = float(card.weight or 0.0)
             except Exception:
                 base = 0.0
+            # 权重衰减：距上次更新超过半衰期后按 0.5^(天数/半衰期) 衰减
+            half_life = self._int("persona_weight_decay_half_life_days", 30)
+            if half_life > 0 and base > 0:
+                updated = int(card.updated_at or 0)
+                age_days = max(0.0, (t - updated) / 86400.0) if updated else 0.0
+                if age_days > 0:
+                    base *= 0.5 ** (age_days / float(half_life))
         # 证据数加成
         try:
             row = self.db._one(
@@ -67,7 +79,7 @@ class PersonaMemory:
         except Exception:
             n = 0
         base = max(base, min(100.0, n * 6.0))
-        return base
+        return max(0.0, min(100.0, base))
 
     # ------------------------------------------------------------------ 人物卡
     def card_for(self, role_id: str, user_id: str, ctx: RecallContext, *, now: int | None = None) -> PersonCard | None:
@@ -85,6 +97,8 @@ class PersonaMemory:
             (role_id, user_id),
         )
         traits: list[str] = []
+        max_items = max(1, self._int("persona_memory_max_items", 6))
+        item_chars = max(8, self._int("persona_memory_max_item_chars", 90))
         for r in rows:
             aud = str(r["audience"] or "group")
             sens = str(r["sensitivity"] or "normal")
@@ -96,18 +110,22 @@ class PersonaMemory:
             content = str(r["content"] or "").strip()
             if not content:
                 continue
-            item = truncate_tokens(content, 24)
+            item = truncate(content, item_chars)
             if item not in traits:
                 traits.append(item)
-            if len(traits) >= max(1, self._int("persona_memory_max_items", 6)):
+            if len(traits) >= max_items:
                 break
+        keep_forever = self._flag("persona_imprint_keep_forever", True)
+        if keep_forever and card.imprint and card.imprint not in traits:
+            # 印记保护：始终置于特质首位，不被新特质挤出
+            traits = [card.imprint] + traits[: max(0, max_items - 1)]
         card.traits = traits
         card.sensitivity = "normal" if ctx.channel == "group" else (stored.sensitivity if stored else "normal")
         # 印记：首次记住对方时生成，之后不覆盖
         if not card.imprint and traits:
             card.imprint = traits[0][:120]
         try:
-            card.weight = self.weight_for(role_id, user_id)
+            card.weight = self.weight_for(role_id, user_id, now=t)
         except Exception:
             pass
         return card
@@ -118,11 +136,14 @@ class PersonaMemory:
         card = self.card_for(role_id, user_id, ctx)
         if card is None:
             return ""
+        max_items = max(1, self._int("persona_memory_max_items", 6))
+        item_chars = max(8, self._int("persona_memory_max_item_chars", 90))
+        max_chars = max(0, self._int("persona_memory_max_chars", 420))
         lines: list[str] = []
         if card.imprint:
-            lines.append(f"你对对方的印象：{card.imprint}")
+            lines.append(f"你对对方的印象：{truncate(card.imprint, item_chars * 2)}")
         if card.traits:
-            shown = [truncate_tokens(t, 30) for t in card.traits[: max(1, self._int("persona_memory_max_items", 6))]]
+            shown = [truncate(t, item_chars) for t in card.traits[:max_items]]
             lines.append("你记得关于对方的事：" + "；".join(shown))
         # 群常客（仅群聊）
         if ctx.channel == "group" and ctx.group_id and self._flag("group_regulars_enabled", True):
@@ -132,6 +153,8 @@ class PersonaMemory:
         if not lines:
             return ""
         text = "\n".join(lines)
+        if max_chars > 0:
+            text = truncate(text, max_chars)
         return truncate_tokens(text, max_tokens) if max_tokens > 0 else text
 
     def group_regulars(self, role_id: str, group_id: str, *, limit: int = 12) -> list[str]:
@@ -161,23 +184,37 @@ class PersonaMemory:
         if card is None:
             card = PersonCard(role_id=role_id, user_id=user_id, weight=1.0, updated_at=t, created_at=t)
         assertions = self.store.list_assertions(role_id, user_id=user_id, limit=30)
+        max_items = max(1, self._int("persona_memory_max_items", 6))
+        item_chars = max(8, self._int("persona_memory_max_item_chars", 90))
         added = 0
         for a in assertions:
-            stmt = truncate_tokens(str(a.statement or "").strip(), 24)
+            stmt = truncate(str(a.statement or "").strip(), item_chars)
             if not stmt:
                 continue
             if stmt not in card.traits:
                 card.traits.append(stmt)
                 added += 1
-        card.traits = card.traits[: max(1, self._int("persona_memory_max_items", 6))]
+        if self._flag("persona_imprint_keep_forever", True) and card.imprint:
+            if card.imprint not in card.traits:
+                card.traits = [card.imprint] + card.traits
+        card.traits = card.traits[:max_items]
         if not card.imprint and card.traits:
             card.imprint = card.traits[0][:120]
-        card.weight = self.weight_for(role_id, user_id)
+        card.weight = self.weight_for(role_id, user_id, now=t)
         card.updated_at = t
         self.store.save_persona_card(card)
         return added
 
     # ------------------------------------------------------------------ 画像（LLM）
+    def _day_meta(self, role_id: str, user_id: str, day_key: str) -> dict[str, Any]:
+        raw = self.db.get_meta(f"memory.portrait_day.{role_id}:{user_id}", {}) or {}
+        meta = dict(raw) if isinstance(raw, dict) else {}
+        if meta.get("day") != day_key:
+            meta = {"day": day_key, "attempts": 0, "success": 0}
+        meta.setdefault("attempts", 0)
+        meta.setdefault("success", 0)
+        return meta
+
     def should_update_portrait(self, role_id: str, user_id: str, now: int | None = None) -> bool:
         if not self._flag("portrait_enabled", True) or self.provider is None:
             return False
@@ -188,15 +225,19 @@ class PersonaMemory:
         if start != end and not _in_window(hour, start, end):
             return False
         day_key = self.clock.day_key(t) if hasattr(self.clock, "day_key") else str(t // 86400)
-        meta = self.db.get_meta(f"memory.portrait_day.{role_id}:{user_id}", {}) or {}
-        if meta.get("day") != day_key:
-            return True
+        meta = self._day_meta(role_id, user_id, day_key)
+        if int(meta.get("attempts", 0)) >= self._int("portrait_daily_attempt_limit", 6):
+            return False
         return int(meta.get("success", 0)) < self._int("portrait_daily_success_limit", 3)
 
     async def update_portrait(self, role_id: str, user_id: str, umo: str = "", *, now: int | None = None) -> dict[str, Any]:
         if not self.should_update_portrait(role_id, user_id, now):
             return {"ok": False, "reason": "SKIPPED"}
         t = int(now if now is not None else self.now())
+        day_key = self.clock.day_key(t) if hasattr(self.clock, "day_key") else str(t // 86400)
+        meta = self._day_meta(role_id, user_id, day_key)
+        meta["attempts"] = int(meta.get("attempts", 0)) + 1
+        self.db.set_meta(f"memory.portrait_day.{role_id}:{user_id}", meta)
         rows = self.db._query(
             "SELECT content FROM memories WHERE role_id=? AND subject_user_id=? AND status='active' ORDER BY salience DESC LIMIT 20",
             (role_id, user_id),
@@ -235,19 +276,41 @@ class PersonaMemory:
             meta={"source": "llm", "inferred": True},
         )
         self.store.save_portrait(portrait)
-        day_key = self.clock.day_key(t) if hasattr(self.clock, "day_key") else str(t // 86400)
-        self.db.set_meta(f"memory.portrait_day.{role_id}:{user_id}", {"day": day_key, "success": 1})
+        meta["success"] = int(meta.get("success", 0)) + 1
+        self.db.set_meta(f"memory.portrait_day.{role_id}:{user_id}", meta)
         return {"ok": True, "summary": summary, "confidence": portrait.confidence}
 
-    def portrait_line(self, role_id: str, user_id: str) -> str:
+    def portrait_line(self, role_id: str, user_id: str, *, ctx: RecallContext | None = None, now: int | None = None) -> str:
+        """画像注入文本：置信门槛 + 推断新鲜度 + 群聊屏蔽 private/secret。"""
         if not self._flag("portrait_enabled", True) or not user_id:
             return ""
         p = self.store.get_portrait(role_id, user_id)
         if p is None:
             return ""
-        if float(p.confidence or 0) < float(self._int("portrait_usage_min_confidence", 75) or 75) / 100.0:
+        t = int(now if now is not None else self.now())
+        # 配置为 0–1 小数（默认 0.75）；兼容旧的 0–100 百分比写法
+        threshold = self._float("portrait_usage_min_confidence", 0.75)
+        if threshold > 1.0:
+            threshold = threshold / 100.0
+        threshold = max(0.0, min(1.0, threshold))
+        if float(p.confidence or 0) < threshold:
             return ""
-        return f"你对对方的整体印象：{p.summary}"
+        # 群聊里不注入 private/secret 画像
+        if ctx is not None and getattr(ctx, "channel", "") == "group":
+            if str(p.sensitivity or "normal") in ("private", "secret"):
+                return ""
+        # 推断画像的新鲜度：超过 N 天不再注入
+        meta = p.meta if isinstance(p.meta, dict) else {}
+        fresh_days = self._int("portrait_inferred_freshness_days", 90)
+        if meta.get("inferred") and fresh_days > 0:
+            updated = int(p.updated_at or 0)
+            if updated > 0 and (t - updated) > fresh_days * 86400:
+                return ""
+        text = f"你对对方的整体印象：{p.summary}"
+        max_chars = max(0, self._int("persona_memory_max_chars", 420))
+        if max_chars > 0:
+            text = truncate(text, max_chars)
+        return text
 
 
 def _in_window(hour: int, start: int, end: int) -> bool:

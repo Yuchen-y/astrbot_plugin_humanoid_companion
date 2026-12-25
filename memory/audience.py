@@ -39,6 +39,7 @@ R_INACTIVE = "INACTIVE"
 R_HIDDEN = "HIDDEN"
 R_SESSION_ONLY = "SESSION_ONLY"
 R_UNKNOWN_AUDIENCE = "UNKNOWN_AUDIENCE"
+R_ACL_DENY = "ACL_DENY"
 
 REASON_TEXT = {
     R_GLOBAL: "全局记忆，全场景可用",
@@ -66,6 +67,7 @@ REASON_TEXT = {
     R_HIDDEN: "待审/隐藏记忆不参与召回",
     R_SESSION_ONLY: "自我时间线仅来源会话可见",
     R_UNKNOWN_AUDIENCE: "未知受众",
+    R_ACL_DENY: "被记忆 ACL 规则拒绝",
 }
 
 # ------------------------------------------------------------------ 配置读取
@@ -287,6 +289,8 @@ def decide_visibility(
     ctx: RecallContext,
     cfg: Any,
     members: Iterable[str] | None = None,
+    *,
+    allow_archived: bool = False,
 ) -> tuple[bool, str]:
     """§2.5 召回判定：返回 (allowed, reason)。"""
     if str(_m(mem, "role_id", "")) != str(ctx.role_id):
@@ -299,7 +303,10 @@ def decide_visibility(
     if status == "pending_review":
         return False, R_HIDDEN
     if status != "active":
-        return False, R_INACTIVE
+        if allow_archived and status == "archived":
+            pass
+        else:
+            return False, R_INACTIVE
     if ctx.channel == "private" and not cfg_flag(cfg, "private_recall_enabled", True):
         return False, R_CHANNEL_RECALL_OFF
     if ctx.channel == "group" and not cfg_flag(cfg, "group_recall_enabled", True):
@@ -348,6 +355,37 @@ def decide_visibility(
         return gate(mem, ctx, cfg, members)
 
     return False, R_UNKNOWN_AUDIENCE
+
+
+def acl_rule_decision(mem: Any, ctx: RecallContext, rules: Iterable[Any]) -> tuple[bool, str]:
+    """按 memory_acl_rules 判定（纯函数）：命中优先级最高的规则；无命中默认允许。
+
+    规则按 priority DESC, id ASC 传入；when_* 为空表示通配。
+    effect=deny 拒绝，其余（allow）放行。
+    """
+    rule_list = list(rules or ())
+    if not rule_list:
+        return True, "ACL_DEFAULT"
+    audience = str(_m(mem, "audience", "group") or "group")
+    chosen: Any = None
+    for r in rule_list:
+        r_ch = str(_m(r, "when_channel", "") or "")
+        r_umo = str(_m(r, "when_umo", "") or "")
+        r_aud = str(_m(r, "target_audience", "") or "")
+        if r_ch and r_ch != ctx.channel:
+            continue
+        if r_umo and r_umo != ctx.umo:
+            continue
+        if r_aud and r_aud != audience:
+            continue
+        chosen = r
+        break
+    if chosen is None:
+        return True, "ACL_DEFAULT"
+    effect = str(_m(chosen, "effect", "allow") or "allow").lower()
+    if effect == "deny":
+        return False, R_ACL_DENY
+    return True, "ACL_ALLOW"
 
 
 # ------------------------------------------------------------------ 显式披露检测

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+import random
 import re
 from typing import Any
 
@@ -13,7 +14,7 @@ from ..core.clock import Clock
 from ..core.config import Config
 from ..core.db import Database
 from ..core.models import Relation
-from .persona import stage_for
+from .persona import Persona, stage_for
 
 logger = logging.getLogger("astrbot_plugin_humanoid_companion")
 
@@ -112,6 +113,16 @@ def lewd_band(value: float) -> str:
     return "很想要"
 
 
+def depravity_band(value: float) -> str:
+    if value >= 70:
+        return "堕落感很重"
+    if value >= 30:
+        return "有点堕落感"
+    if value > 0:
+        return "轻微堕落感"
+    return ""
+
+
 def _contains(text: str, words: tuple[str, ...]) -> int:
     return sum(1 for w in words if w and w in text)
 
@@ -172,6 +183,29 @@ class StateManager:
         weak = self.config.get_list("lewd_weak_keywords")
         return (tuple(strong) or LEWD_STRONG_DEFAULT, tuple(weak) or LEWD_WEAK_DEFAULT)
 
+    def lewd_explicit(self, text: str, *, long_channel: bool = True) -> bool:
+        """色情内容判定（lili 三通道）：强词 / 弱词扎堆 / 长回复保底。"""
+        body = (text or "").strip()
+        if not body:
+            return False
+        strong_words, weak_words = self._lewd_words()
+        s_hits = _contains(body, strong_words)
+        w_hits = _contains(body, weak_words)
+        if s_hits >= 1:
+            return True
+        min_weak = self.config.get_int("lewd_weak_keyword_min", 3)
+        min_chars = self.config.get_int("lewd_weak_min_chars", 10)
+        if w_hits >= min_weak and len(body) >= min_chars:
+            return True
+        long_chars = self.config.get_int("lewd_long_reply_chars", 100)
+        if long_channel and long_chars > 0 and len(body) > long_chars and (s_hits + w_hits) >= 1:
+            return True
+        return False
+
+    def emotion_scale(self, rel: Relation) -> float:
+        """把 mood(-100..100) 映射到 lili 的 emotion(0..100) 刻度。"""
+        return clamp((rel.mood + 100.0) / 2.0, 0.0, 100.0)
+
     def apply_rules(
         self,
         rel: Relation,
@@ -188,6 +222,8 @@ class StateManager:
             return deltas
 
         cap = self.config.get_float("mood_affection_delta_cap", 2.0) or 2.0
+        affection_enabled = self.config.get_bool("enable_affection", True)
+        lewd_enabled = self.config.get_bool("enable_lewdness", True)
         pos = _contains(text, POSITIVE_WORDS)
         neg = _contains(text, NEGATIVE_WORDS)
         insult = _contains(text, INSULT_WORDS)
@@ -232,14 +268,17 @@ class StateManager:
         if insult:
             d_agg += 0.5
 
+        if not affection_enabled:
+            d_aff = 0.0
+
         # 回温加成：刚从负面里缓过来
         recovery = self.config.get_bool("mood_recovery_bonus", True)
         if recovery and pos and not neg and streak >= required:
             d_aff += 0.3
             d_mood += 2.0
 
-        # 淫乱度 / 恶堕（可开关模块）
-        if self.config.get_bool("enable_lewdness") and self.config.get_bool("allow_erotic_content"):
+        # 淫乱度 / 恶堕（数值通道只看 enable_lewdness；内容通道 allow_erotic_content 见 describe 的内容限制）
+        if lewd_enabled:
             strong_words, weak_words = self._lewd_words()
             s_hits = _contains(text, strong_words)
             w_hits = _contains(text, weak_words)
@@ -253,6 +292,11 @@ class StateManager:
             elif w_hits >= min_weak and len(text) >= min_chars:
                 d_lewd += 0.4
                 d_libido += 0.6
+            # 回复侧三通道 + 情绪闸 + 随机增量（lili 规则）
+            if bot_text and self.lewd_explicit(bot_text):
+                if self.emotion_scale(rel) >= 40.0:
+                    d_lewd += float(random.randint(1, 5))
+                    d_dep += float(random.randint(1, 5))
 
         # 单次好感变化上限
         d_aff = clamp(d_aff, -cap, cap)
@@ -284,6 +328,14 @@ class StateManager:
         if d_dep:
             rel.depravity = clamp(rel.depravity + d_dep, 0, 100)
             deltas["depravity"] = round(d_dep, 3)
+        # 满 100 归零（lili：淫乱度到顶后清空淫乱度/恶堕值）
+        if lewd_enabled and rel.lewdness >= 100.0:
+            prev_lewd = rel.lewdness - (deltas.get("lewdness", 0.0) or 0.0)
+            prev_dep = rel.depravity - (deltas.get("depravity", 0.0) or 0.0)
+            rel.lewdness = 0.0
+            rel.depravity = 0.0
+            deltas["lewdness"] = round(-prev_lewd, 3)
+            deltas["depravity"] = round(-prev_dep, 3)
 
         # 负向连击计数
         if neg > pos:
@@ -377,12 +429,45 @@ class StateManager:
             f"你和对方的关系：{stage_for(rel.affinity)}；你对对方的信任感：{trust_band(rel.trust)}。"
         )
         lines.append(f"你现在的心情：{mood_tag(rel.mood)}；精力：{energy_band(rel.energy)}；社交意愿：{social_band(rel.social_energy)}。")
-        if self.config.get_bool("enable_lewdness") and self.config.get_bool("allow_erotic_content"):
+        if self.config.get_bool("enable_lewdness", True):
             if rel.lewdness >= 20 or rel.depravity > 0:
-                lines.append(f"亲密氛围：{lewd_band(rel.lewdness)}。")
+                line = f"亲密氛围：{lewd_band(rel.lewdness)}"
+                dep = depravity_band(rel.depravity)
+                if dep:
+                    line += f"；{dep}"
+                lines.append(line + "。")
+        if self.is_content_restricted(rel):
+            lines.append("【内容限制】禁止回复任何色情内容。")
+        if self.maybe_stutter(rel, ts):
+            lines.append("说话有点结巴。")
         if rel.cooling_until and ts < rel.cooling_until:
             lines.append("你正在冷静期，语气会偏冷，不太想主动。")
         return "\n".join(lines)
+
+    def is_content_restricted(self, rel: Relation) -> bool:
+        """内容限制：allow_erotic_content 关闭且对方不在不受制约名单。"""
+        return not Persona(self.config).erotic_content_allowed(rel.user_id)
+
+    def maybe_stutter(self, rel: Relation, now: int | None = None) -> bool:
+        """口吃（lili stutter_probability）：每人每天最多一次，用 db meta 记日期。"""
+        try:
+            prob = self.config.get_float("stutter_probability", 0.3)
+        except Exception:
+            prob = 0.3
+        if prob <= 0:
+            return False
+        ts = int(now if now is not None else self.clock.ts())
+        try:
+            day = self.clock.from_ts(ts).date().isoformat()
+        except Exception:
+            return False
+        key = f"stutter_day:{rel.role_id}:{rel.user_id}"
+        if str(self.db.get_meta(key, "") or "") == day:
+            return False
+        if random.random() >= prob:
+            return False
+        self.db.set_meta(key, day)
+        return True
 
     def is_cooling(self, rel: Relation, now: int | None = None) -> bool:
         ts = int(now if now is not None else self.clock.ts())

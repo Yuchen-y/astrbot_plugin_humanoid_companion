@@ -844,10 +844,13 @@ class MemoryStore:
         audience: str = "",
         subject_user_id: str = "",
         kind: str = "",
+        include_archived: bool = False,
     ) -> list[Memory]:
         sql = "SELECT * FROM memories WHERE role_id=?"
         params: list[Any] = [role_id]
-        if status:
+        if status and include_archived and status == "active":
+            sql += " AND status IN ('active','archived')"
+        elif status:
             sql += " AND status=?"
             params.append(status)
         if audience:
@@ -864,11 +867,55 @@ class MemoryStore:
         rows = self.db._query(sql, params)
         return [Memory.from_row(r) for r in rows]
 
-    def count_memories(self, role_id: str, *, status: str = "active") -> int:
+    def count_memories(self, role_id: str, *, status: str = "active", include_archived: bool = False) -> int:
+        if include_archived and status == "active":
+            row = self.db._one(
+                "SELECT COUNT(*) AS c FROM memories WHERE role_id=? AND status IN ('active','archived')",
+                (role_id,),
+            )
+            return int(row["c"]) if row else 0
         row = self.db._one(
             "SELECT COUNT(*) AS c FROM memories WHERE role_id=? AND status=?", (role_id, status)
         )
         return int(row["c"]) if row else 0
+
+    def list_archived(self, role_id: str, *, limit: int = 50) -> list[Memory]:
+        rows = self.db._query(
+            "SELECT * FROM memories WHERE role_id=? AND status='archived' ORDER BY archived_at DESC, id DESC LIMIT ?",
+            (role_id, int(limit)),
+        )
+        return [Memory.from_row(r) for r in rows]
+
+    def restore_memory(
+        self,
+        memory_id: int,
+        *,
+        role_id: str = "",
+        status: str = "active",
+        ts: int | None = None,
+        min_importance: float = 0.35,
+    ) -> Memory | None:
+        """把归档/已删除的记忆恢复为可召回（默认 active）。
+
+        返回恢复后的 Memory；不存在或 role 不匹配返回 None。
+        """
+        mem = self.get_memory(int(memory_id))
+        if mem is None:
+            return None
+        if role_id and str(mem.role_id) != str(role_id):
+            return None
+        t = int(ts if ts is not None else self.now())
+        mem.status = str(status or "active")
+        mem.archived_at = 0
+        try:
+            mem.importance = max(float(mem.importance or 0.0), float(min_importance))
+            mem.salience = max(float(mem.salience or 0.0), float(min_importance))
+        except Exception:
+            pass
+        mem.meta = dict(mem.meta or {})
+        mem.meta["restored_at"] = t
+        self.save_memory(mem)
+        return mem
 
     def delete_memory_hard(self, memory_id: int) -> None:
         self.db._exec("DELETE FROM memories WHERE id=?", (int(memory_id),))
@@ -919,6 +966,7 @@ class MemoryStore:
         *,
         limit: int = 80,
         status: str = "active",
+        include_archived: bool = False,
     ) -> list[tuple[int, float]]:
         """返回 [(memory_id, score)]，按相关度降序。"""
         q = str(query or "").strip()
@@ -926,15 +974,17 @@ class MemoryStore:
             return []
         tokens = bigram_tokens(q)
         scores: dict[int, float] = {}
+        statuses = ("active", "archived") if (include_archived and status == "active") else (status,)
+        status_ph = ",".join("?" for _ in statuses)
         if getattr(self.db, "fts_enabled", False) and tokens:
             match = " OR ".join(f'"{t}"' for t in tokens[:32])
             try:
                 rows = self.db._query(
                     """SELECT m.id AS id, bm25(memory_fts) AS rank
                        FROM memory_fts JOIN memories m ON m.id = memory_fts.rowid
-                       WHERE memory_fts MATCH ? AND m.role_id=? AND m.status=?
-                       ORDER BY rank LIMIT ?""",
-                    (match, role_id, status, int(limit)),
+                       WHERE memory_fts MATCH ? AND m.role_id=? AND m.status IN (%s)
+                       ORDER BY rank LIMIT ?""" % status_ph,
+                    (match, role_id, *statuses, int(limit)),
                 )
                 for r in rows:
                     mid = int(r["id"])
@@ -946,8 +996,9 @@ class MemoryStore:
             # LIKE 回退（短查询或 FTS 不可用）
             like = f"%{q[:40]}%"
             rows = self.db._query(
-                "SELECT id, content FROM memories WHERE role_id=? AND status=? AND (content LIKE ? OR summary LIKE ?) LIMIT ?",
-                (role_id, status, like, like, int(limit)),
+                "SELECT id, content FROM memories WHERE role_id=? AND status IN (%s) AND (content LIKE ? OR summary LIKE ?) LIMIT ?"
+                % status_ph,
+                (role_id, *statuses, like, like, int(limit)),
             )
             for r in rows:
                 mid = int(r["id"])
@@ -1582,6 +1633,7 @@ class MemoryStore:
         return {
             "memories": _c("SELECT COUNT(*) AS c FROM memories"),
             "memories_active": _c("SELECT COUNT(*) AS c FROM memories WHERE status='active'"),
+            "memories_archived": _c("SELECT COUNT(*) AS c FROM memories WHERE status='archived'"),
             "events": _c("SELECT COUNT(*) AS c FROM events"),
             "events_unsummarized": _c("SELECT COUNT(*) AS c FROM events WHERE summarized_at=0"),
             "summaries": _c("SELECT COUNT(*) AS c FROM summaries"),

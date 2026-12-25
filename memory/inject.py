@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import time as _time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -190,6 +191,8 @@ class MemoryInjector:
         disclosure = any(h.reason == R_EXPLICIT_DISCLOSURE for h in hits) or bool(
             ctx.disclosure and ctx.disclosure.explicit
         )
+        if not disclosure:
+            disclosure = any(R_EXPLICIT_DISCLOSURE in str(h.reason or "") for h in hits)
         out.disclosure = bool(disclosure)
 
         # 2) 核心记忆
@@ -212,7 +215,7 @@ class MemoryInjector:
             )
 
         # 3) 相关记忆
-        rel_text = self._render_hits(hits, disclosure=disclosure)
+        rel_text = self._render_hits(hits, disclosure=disclosure, now=t)
         if rel_text:
             out.blocks.append(
                 MemoryBlock(
@@ -238,6 +241,23 @@ class MemoryInjector:
                     header="你记得的对方",
                     text=persona_text,
                     budget=max(60, self._int("inject_persona_block_tokens", 300)),
+                    priority=7,
+                )
+            )
+
+        # 4.5) 画像（LLM 推断的整体印象；有且通过置信/新鲜度/受众检查才注入）
+        portrait_text = ""
+        try:
+            portrait_text = self.persona_memory.portrait_line(role_id, user_id, ctx=ctx, now=t)
+        except Exception:
+            portrait_text = ""
+        if portrait_text:
+            out.blocks.append(
+                MemoryBlock(
+                    name="memory_portrait",
+                    header="你对对方的印象",
+                    text=portrait_text,
+                    budget=max(40, self._int("inject_persona_block_tokens", 300)),
                     priority=7,
                 )
             )
@@ -299,7 +319,9 @@ class MemoryInjector:
                 )
 
         # 8) 无召回提示
-        if not out.blocks and self._flag("inject_empty_recall_notice", False):
+        if not out.blocks and (
+            self._flag("inject_empty_recall_notice", False) or self._flag("no_recall_hint_enabled", False)
+        ):
             out.empty_notice = True
         # 总字符硬上限
         out = self._apply_hard_cap(out)
@@ -307,21 +329,54 @@ class MemoryInjector:
         return out
 
     # ------------------------------------------------------------------ 渲染
-    def _render_hits(self, hits: list[RecallHit], *, disclosure: bool = False) -> str:
+    def _render_hits(self, hits: list[RecallHit], *, disclosure: bool = False, now: int | None = None) -> str:
         if not hits:
             return ""
+        t = int(now if now is not None else self.now())
         max_item = max(40, self._int("inject_max_item_chars", 240))
         top_k = max(1, self._int("inject_top_k", 8))
+        full_days = max(1, self._int("vivid_full_days", 180))
+        fuzzy_days = max(full_days, self._int("vivid_fuzzy_days", 540))
+        fuzzy_max = max(0, self._int("fuzzy_impression_max_items", 2))
+        tone_abs = self._flag("inject_tone_abstraction_enabled", True)
+        max_chars = max(0, self._int("retrieval_max_chars", 4000))
         lines: list[str] = []
+        total = 0
+        fuzzy_used = 0
+        overflow: list[str] = []
+
+        def _line_for(h: RecallHit, content: str, fuzzy: bool) -> str:
+            mem = h.memory
+            prefix = "（私聊内容·本轮经对方要求转述）" if (mem.audience == "private" and disclosure) else ""
+            if not fuzzy:
+                return f"- {prefix}{content}"
+            occurred = int(mem.occurred_at or mem.created_at or 0)
+            when = _date_text(occurred) if occurred else ""
+            if tone_abs:
+                tag = f"隐约记得{('，约' + when) if when else ''}"
+                return f"- {prefix}（{tag}）{content}"
+            return f"- {prefix}（大约 {when or '很久以前'}）{content}"
+
         for h in hits[:top_k]:
             mem = h.memory
             content = truncate(str(mem.content or "").strip(), max_item)
             if not content:
                 continue
-            prefix = ""
-            if mem.audience == "private" and disclosure:
-                prefix = "（私聊内容·本轮经对方要求转述）"
-            lines.append(f"- {prefix}{content}")
+            occurred = int(mem.occurred_at or mem.created_at or 0)
+            age_days = max(0.0, (t - occurred) / 86400.0) if occurred else 0.0
+            fuzzy = age_days > fuzzy_days if fuzzy_days > 0 else False
+            if fuzzy and fuzzy_used >= fuzzy_max:
+                overflow.append(_line_for(h, content, True))
+                continue
+            line = _line_for(h, content, fuzzy)
+            if max_chars > 0 and total + len(line) + 1 > max_chars:
+                continue
+            if fuzzy:
+                fuzzy_used += 1
+            lines.append(line)
+            total += len(line) + 1
+        if not lines and overflow:
+            lines.append(overflow[0])
         if not lines:
             return ""
         if disclosure:
@@ -444,3 +499,10 @@ class MemoryInjector:
             out.dropped.append(lowest.name)
             total = sum(len(b.text) for b in out.blocks)
         return out
+
+
+def _date_text(ts: int) -> str:
+    try:
+        return _time.strftime("%Y-%m-%d", _time.localtime(int(ts)))
+    except Exception:
+        return ""

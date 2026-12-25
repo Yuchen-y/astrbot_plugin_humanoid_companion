@@ -94,7 +94,7 @@ class Updater:
             asleep = False
         self.state.tick(rel, ts, asleep=asleep)
         deltas = self.state.apply_rules(rel, user_text, bot_text, is_group, ts)
-        d_mood = self.mood.apply_rule(rel, user_text, bot_text, ts)
+        d_mood = self.mood.apply_rule(rel, user_text, bot_text, ts, is_group=is_group)
         if d_mood:
             deltas["mood"] = round(deltas.get("mood", 0.0) + d_mood, 3)
         self.body.consume(rel, ts)
@@ -119,7 +119,7 @@ class Updater:
         # 群聊黑话/表达
         if is_group and observe:
             try:
-                self.group_style.observe(role_id, scope, user_text, ts)
+                self.group_style.observe(role_id, scope, user_text, ts, user_id=str(user_id or ""))
                 self.group_style.observe_bot_reply(role_id, scope, bot_text, ts)
             except Exception as exc:
                 logger.debug("群聊表达记录失败: %s", exc)
@@ -131,7 +131,27 @@ class Updater:
             except Exception as exc:
                 logger.debug("输入状态记录失败: %s", exc)
 
+        # 记录用户交互时间（供日程切换冷却 / 身体久坐判断）
+        try:
+            self.schedule.note_user_interaction(role_id, ts)
+        except Exception as exc:
+            logger.debug("记录用户交互时间失败: %s", exc)
+
+        # 用户指定称呼（auto_nickname）：从文本识别「叫我 X / 以后叫我 X」并记住
+        if self.config.get_bool("auto_nickname", True):
+            try:
+                term = self.persona.detect_nickname(user_text)
+                if term:
+                    self.db.set_meta(f"nickname:{role_id}:{user_id}", term)
+            except Exception as exc:
+                logger.debug("称呼识别失败: %s", exc)
+
         # 主人冒认 / 护短提示
+        if self.master.is_master(user_id):
+            try:
+                self.master.ensure_since(ts)
+            except Exception:
+                pass
         if self.master.claims_master(user_id, user_text):
             notes.append("master_claim")
         if self.master.should_defend(user_text, ts):
@@ -176,7 +196,15 @@ class Updater:
     async def maybe_schedule(self, role_id: str, umo: str = "", now: int | None = None) -> None:
         try:
             await self.schedule.ensure_today(role_id, umo=umo, now=now)
+            try:
+                await self.schedule.maybe_refresh(role_id, umo=umo, now=now)
+            except Exception as exc:
+                logger.debug("日程重排失败: %s", exc)
             self.schedule.sync_process(role_id, now)
             self.body.note_meal(role_id, now)
         except Exception as exc:
             logger.debug("日程同步失败: %s", exc)
+        try:
+            await self.weather.refresh(role_id, now)
+        except Exception as exc:
+            logger.debug("天气刷新失败: %s", exc)

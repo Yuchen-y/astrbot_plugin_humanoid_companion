@@ -286,11 +286,24 @@ class MemoryService:
         if not self.enabled():
             return out
         t = int(now if now is not None else self.now())
+        summarized_ok = False
         try:
             summary = await self.maybe_summarize(role_id, umo)
             out["summary"] = summary.reason or ("OK" if summary.ok else "FAILED")
+            summarized_ok = bool(summary.ok)
         except Exception:
             out["summary"] = "ERROR"
+        # 自动 drain：顺手把其它会话积压的未总结事件也处理掉（本会话已尝试过，排除）
+        if self._flag("summary_auto_drain_enabled", True):
+            try:
+                out["drain"] = await self.drain(
+                    role_id,
+                    limit_sessions=max(1, self._int("summary_auto_drain_limit_sessions", 2)),
+                    now=t,
+                    exclude_umo=umo if summarized_ok else "",
+                )
+            except Exception:
+                out["drain"] = {}
         try:
             out["distill"] = self.core.auto_distill(role_id, now=t)
         except Exception:
@@ -328,6 +341,8 @@ class MemoryService:
             "cross_private_group": self._flag("memory_cross_private_group_enabled", True),
             "disclosure": self._flag("private_disclosure_enabled", True),
             "cross_platform": self._flag("memory_cross_platform_enabled", False),
+            "acl_rules": self._flag("enable_acl_rules", True),
+            "archived_recall": True,
         }
         return data
 
@@ -382,7 +397,21 @@ class MemoryService:
             now=self.now(),
         )
         members = self.store.group_member_ids(role_id, sid) if is_group else set()
-        allowed, reason = decide_visibility(mem, ctx, self.config, members)
+        allowed, reason = decide_visibility(
+            mem, ctx, self.config, members, allow_archived=mem.status == "archived"
+        )
+        acl_denied = False
+        if allowed and self._flag("enable_acl_rules", True):
+            from .audience import acl_rule_decision
+
+            try:
+                rules = self.store.list_acl_rules(role_id)
+            except Exception:
+                rules = []
+            if rules:
+                acl_ok, acl_why = acl_rule_decision(mem, ctx, rules)
+                if not acl_ok:
+                    allowed, reason, acl_denied = False, acl_why, True
         return {
             "ok": True,
             "id": mem.id,
@@ -394,23 +423,95 @@ class MemoryService:
             "origin_peer_id": mem.origin_peer_id,
             "allowed": allowed,
             "reason": reason,
+            "status": mem.status,
+            "archived": mem.status == "archived",
+            "archived_at": mem.archived_at,
+            "acl_denied": acl_denied,
             "sessions": mem.sessions,
             "merged_count": mem.merged_count,
         }
 
     def forget(self, role_id: str, memory_id: int) -> bool:
         mem = self.store.get_memory(int(memory_id))
-        if mem is None:
+        if mem is None or str(mem.role_id) != str(role_id):
             return False
         try:
             mem.status = "deleted"
             self.store.save_memory(mem)
-            self.store.fts_delete(mem.id)
+            try:
+                self.db.add_audit("memory", "forget", f"role={role_id} id={mem.id}")
+            except Exception:
+                pass
             return True
         except Exception:
             return False
 
-    async def drain(self, role_id: str, *, limit_sessions: int = 5, now: int | None = None) -> dict[str, Any]:
+    def restore(self, role_id: str, memory_id: int, *, now: int | None = None) -> dict[str, Any]:
+        """恢复归档/已删除的记忆；返回 {ok, id, status, reason}。"""
+        try:
+            mid = int(memory_id)
+        except Exception:
+            return {"ok": False, "reason": "BAD_ID"}
+        mem = self.store.get_memory(mid)
+        if mem is None:
+            return {"ok": False, "id": mid, "reason": "NOT_FOUND"}
+        if str(mem.role_id) != str(role_id):
+            return {"ok": False, "id": mid, "reason": "ROLE_MISMATCH"}
+        prev = str(mem.status or "active")
+        if prev == "active":
+            return {"ok": True, "id": mid, "status": "active", "reason": "ALREADY_ACTIVE"}
+        restored = self.store.restore_memory(mid, role_id=role_id, status="active", ts=now)
+        if restored is None:
+            return {"ok": False, "id": mid, "reason": "RESTORE_FAILED"}
+        try:
+            self.db.add_audit("memory", "restore", f"role={role_id} id={mid} from={prev}")
+        except Exception:
+            pass
+        return {"ok": True, "id": mid, "status": restored.status, "reason": "OK", "previous": prev}
+
+    def archived(self, role_id: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        try:
+            rows = self.store.list_archived(role_id, limit=max(1, int(limit)))
+        except Exception:
+            rows = []
+        return [
+            {
+                "id": m.id,
+                "content": m.content,
+                "summary": m.summary,
+                "importance": m.importance,
+                "audience": m.audience,
+                "archived_at": m.archived_at,
+            }
+            for m in rows
+        ]
+
+    def audit(self, *, limit: int = 20) -> list[dict[str, Any]]:
+        try:
+            rows = self.db.recent_audit(int(limit))
+        except Exception:
+            return []
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            try:
+                d = dict(r)
+            except Exception:
+                d = {"ts": getattr(r, "ts", 0), "actor": getattr(r, "actor", ""), "action": getattr(r, "action", ""), "detail": getattr(r, "detail", "")}
+            out.append({"ts": int(d.get("ts", 0) or 0), "actor": str(d.get("actor", "")), "action": str(d.get("action", "")), "detail": str(d.get("detail", ""))})
+        return out
+
+    def verify_backup(self, path: str = "") -> dict[str, Any]:
+        return self.maintenance.verify_backup(path)
+
+    def restore_backup(self, path: str = "", *, now: int | None = None) -> dict[str, Any]:
+        return self.maintenance.restore_backup(path, now=now)
+
+    def list_backups(self) -> list[str]:
+        return self.maintenance.list_backups()
+
+    async def drain(
+        self, role_id: str, *, limit_sessions: int = 5, now: int | None = None, exclude_umo: str = ""
+    ) -> dict[str, Any]:
         """把积压未总结的会话跑一遍总结（drain）。"""
         out: dict[str, Any] = {"ok": True, "sessions": 0, "summarized": 0, "skipped": 0}
         if not self.enabled() or not self._flag("summary_auto_drain_enabled", True):
@@ -428,6 +529,8 @@ class MemoryService:
                 continue
             umo = str(r["scope"] or "")
             if not umo:
+                continue
+            if exclude_umo and umo == exclude_umo:
                 continue
             out["sessions"] += 1
             res = await self.summarize(role_id, umo, force=False)

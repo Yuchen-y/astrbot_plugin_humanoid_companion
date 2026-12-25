@@ -102,9 +102,6 @@ class Provider:
             logger.debug("获取 provider 失败: %s", exc)
         return None
 
-    def _fallback_name(self) -> str:
-        return self.config.get_str("llm_fallback_provider_name").strip()
-
     def _resolve_model(self, provider: Any, provider_name: str = "") -> str | None:
         model = self.config.get_str("llm_model").strip()
         if model:

@@ -246,8 +246,10 @@ def test_panel_register_routes(tmp_path, clock):
     plugin.clock = clock
     ctx = FakeContext()
     routes = plugin.panel.register(ctx)
-    assert len(routes) == 11
+    assert len(routes) == 13
     assert all(r.startswith("/astrbot_plugin_humanoid_companion/panel/") for r in routes)
+    assert "/astrbot_plugin_humanoid_companion/panel/memory/restore" in routes
+    assert "/astrbot_plugin_humanoid_companion/panel/memory/audit" in routes
     assert ("/astrbot_plugin_humanoid_companion/panel/overview", ["GET"]) in [
         (r[0], r[2]) for r in ctx.registered
     ]

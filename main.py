@@ -354,7 +354,7 @@ class HumanoidCompanionPlugin(Star):
         try:
             self._build(config)
             self._ready = True
-            logger.info("[%s] 已加载（v1.0.0-beta.10）：数据目录 %s", PLUGIN_NAME, self.data_dir)
+            logger.info("[%s] 已加载（v1.0.0-beta.11）：数据目录 %s", PLUGIN_NAME, self.data_dir)
         except Exception as exc:  # 初始化失败不抛出，插件保持可查看错误
             self._error = f"{type(exc).__name__}: {exc}"
             logger.error("[%s] 初始化失败：%s", PLUGIN_NAME, self._error, exc_info=True)
@@ -594,10 +594,22 @@ class HumanoidCompanionPlugin(Star):
                 self.input_state.observe(umo, text, now)
             await self._capture_memory(event, role_id, umo, uid, text, is_group, now)
             # M3：登记主动消息目标与会话状态（心跳只会考虑登记过的会话）
+            # P1：交给 engine.observe_message 统一记账（无回复清零/群读空气/被无视/事件状态）
             if getattr(self, "proactive", None) is not None:
                 try:
+                    bot_name = str(self.config.get_str("bot_name", "") or "")
+                    self.proactive.observe_message(
+                        umo,
+                        role_id=role_id,
+                        user_id=uid,
+                        is_group=is_group,
+                        text=text,
+                        sender_name=_sender_name(event),
+                        now=now,
+                        is_at=_at_bot(event),
+                        bot_names=(bot_name,) if bot_name else (),
+                    )
                     if is_group:
-                        self.proactive.group.observe(umo, uid, _sender_name(event), text, now)
                         if self.config.get_bool("group_proactive_enabled", False):
                             self.proactive.register_target(umo, uid, role_id, True, now)
                     else:
@@ -640,6 +652,8 @@ class HumanoidCompanionPlugin(Star):
                         user_text="",
                         is_group=is_group,
                         now=now,
+                        event=event,
+                        user_name=_sender_name(event),
                     )
                     self.builder.apply(req, ctx)
                 except Exception as exc:
@@ -717,6 +731,8 @@ class HumanoidCompanionPlugin(Star):
                 is_group=is_group,
                 now=now,
                 memory_blocks=memory_blocks,
+                event=event,
+                user_name=_sender_name(event),
             )
             res = self.builder.apply(req, ctx)
             _set_extra(
@@ -798,6 +814,31 @@ class HumanoidCompanionPlugin(Star):
             if not self.config.get_bool("enabled", True):
                 return
             if not _extra(event, "_hc_proactive", False):
+                # P1：普通（非主动）bot 发言记账，供群读空气/被无视统计与事件状态使用
+                if getattr(self, "proactive", None) is not None:
+                    try:
+                        _umo0 = _umo(event)
+                        _uid0 = _sender_id(event)
+                        if _umo0:
+                            _text0 = ""
+                            try:
+                                _res0 = event.get_result()
+                                if _res0 is not None:
+                                    _text0 = str(_res0.get_plain_text() or "")
+                            except Exception:
+                                _text0 = ""
+                            _text0 = (_text0 or _user_text(event)).strip()
+                            self.proactive.note_bot_message(
+                                _umo0,
+                                role_id=self.config.role_for(_uid0),
+                                user_id=_uid0,
+                                text=_text0,
+                                is_group=_is_group(event),
+                                sender_name=_sender_name(event),
+                                now=self.clock.ts(),
+                            )
+                    except Exception as exc:
+                        logger.debug("普通发言记账失败: %s", exc)
                 return
             if getattr(self, "proactive", None) is not None:
                 try:
@@ -845,7 +886,7 @@ class HumanoidCompanionPlugin(Star):
         if self._error or not self._ready or self.memory is None:
             return ""
         try:
-            if not self.memory.tools.enabled() or not self.config.get_bool("tool_search_enabled", True):
+            if not self.memory.tools.enabled() or not self.config.get_bool("tool_recall_enabled", True):
                 return ""
             umo, uid, _text, _role, _grp = self._tool_ctx(event)
             return await self.memory.tools.recall(umo, uid, query)
@@ -882,7 +923,7 @@ class HumanoidCompanionPlugin(Star):
         if self._error or not self._ready or self.memory is None:
             return ""
         try:
-            if not self.memory.tools.enabled() or not self.config.get_bool("tool_note_enabled", True):
+            if not self.memory.tools.enabled() or not self.config.get_bool("tool_notes_enabled", True):
                 return ""
             umo, uid, _text, _role, _grp = self._tool_ctx(event)
             return self.memory.tools.notes(umo, uid, status=status)
@@ -925,6 +966,133 @@ class HumanoidCompanionPlugin(Star):
             return self.memory.tools.reconstruction(umo, uid, query=query, limit=int(limit or 6))
         except Exception as exc:
             logger.debug("memory_reconstruction 工具失败: %s", exc)
+            return ""
+
+    @filter.llm_tool(name="memory_query")
+    async def tool_memory_query(
+        self, event: Any, query: str = "", kind: str = "", include_archived: bool = True, limit: int = 8
+    ) -> str:
+        """按条件查询记忆（带编号/受众/状态，含归档）。
+
+        Args:
+            query(string): 关键词，可留空
+            kind(string): 记忆类型过滤，可留空
+            include_archived(bool): 是否包含已归档记忆
+            limit(number): 最多返回几条
+        """
+        if self._error or not self._ready or self.memory is None:
+            return ""
+        try:
+            if not self.memory.tools.enabled() or not self.config.get_bool("tool_query_enabled", True):
+                return ""
+            umo, uid, _text, _role, _grp = self._tool_ctx(event)
+            return self.memory.tools.query(
+                umo, uid, query=query, kind=kind, include_archived=bool(include_archived), limit=int(limit or 8)
+            )
+        except Exception as exc:
+            logger.debug("memory_query 工具失败: %s", exc)
+            return ""
+
+    @filter.llm_tool(name="memory_correct")
+    async def tool_memory_correct(
+        self,
+        event: Any,
+        memory_id: int = 0,
+        content: str = "",
+        importance: float = 0,
+        audience: str = "",
+        sensitivity: str = "",
+    ) -> str:
+        """更正一条记忆的内容/重要度/受众（内容变更会生成新版本并保留旧版本）。
+
+        Args:
+            memory_id(number): 记忆编号
+            content(string): 更正后的内容，留空表示不改内容
+            importance(number): 新的重要度 0-1，传 0 表示不改
+            audience(string): 新的受众（private/person/role/global），留空不改
+            sensitivity(string): 新的敏感度（public/normal/private/secret），留空不改
+        """
+        if self._error or not self._ready or self.memory is None:
+            return ""
+        try:
+            if not self.memory.tools.enabled() or not self.config.get_bool("tool_correct_enabled", True):
+                return ""
+            umo, uid, _text, _role, _grp = self._tool_ctx(event)
+            return self.memory.tools.correct(
+                umo,
+                uid,
+                int(memory_id),
+                content=content,
+                importance=(float(importance) if importance else None),
+                audience=audience,
+                sensitivity=sensitivity,
+            )
+        except Exception as exc:
+            logger.debug("memory_correct 工具失败: %s", exc)
+            return ""
+
+    @filter.llm_tool(name="memory_core_memory")
+    async def tool_memory_core_memory(
+        self,
+        event: Any,
+        action: str = "list",
+        label: str = "",
+        content: str = "",
+        block_id: int = 0,
+        pinned: bool = False,
+        salience: float = 0,
+    ) -> str:
+        """查看/新增/删除/置顶核心记忆（action: list/add/delete/pin/unpin）。
+
+        Args:
+            action(string): list / add / delete / pin / unpin
+            label(string): 记忆块标签（add 时用）
+            content(string): 记忆块内容（add 时用）
+            block_id(number): 记忆块编号（delete/pin/unpin 时用）
+            pinned(bool): 是否置顶（add 时用）
+            salience(number): 显著度 0-1（add 时用）
+        """
+        if self._error or not self._ready or self.memory is None:
+            return ""
+        try:
+            if not self.memory.tools.enabled() or not self.config.get_bool("tool_core_memory_enabled", True):
+                return ""
+            umo, uid, _text, _role, _grp = self._tool_ctx(event)
+            return self.memory.tools.core_memory(
+                umo,
+                uid,
+                action=action,
+                label=label,
+                content=content,
+                block_id=int(block_id or 0),
+                pinned=(True if pinned else None),
+                salience=(float(salience) if salience else None),
+            )
+        except Exception as exc:
+            logger.debug("memory_core_memory 工具失败: %s", exc)
+            return ""
+
+    @filter.llm_tool(name="memory_person_weight")
+    async def tool_memory_person_weight(
+        self, event: Any, target_user_id: str = "", set_value: float = 0
+    ) -> str:
+        """查询或设置某人的记忆分量（0-100）。
+
+        Args:
+            target_user_id(string): 目标用户 ID，留空表示当前用户
+            set_value(number): 要设置的值 0-100，传 0 表示只查询
+        """
+        if self._error or not self._ready or self.memory is None:
+            return ""
+        try:
+            if not self.memory.tools.enabled() or not self.config.get_bool("tool_person_weight_enabled", True):
+                return ""
+            umo, uid, _text, _role, _grp = self._tool_ctx(event)
+            return self.memory.tools.person_weight(
+                umo, uid, target_user_id=target_user_id, set_value=(float(set_value) if set_value else None)
+            )
+        except Exception as exc:
+            logger.debug("memory_person_weight 工具失败: %s", exc)
             return ""
 
     # ------------------------------------------------------------------ 命令

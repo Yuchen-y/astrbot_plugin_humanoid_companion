@@ -152,7 +152,7 @@ class TestConfig:
         from astrbot_plugin_humanoid_companion.core.defaults import GROUPS, TYPES
 
         assert set(GROUPS) == set(TYPES)
-        assert len(GROUPS) == 518
+        assert len(GROUPS) == 543
         titles = set(GROUPS.values())
         assert "A. 基础与模型" in titles
         assert "B. 角色与人设" in titles

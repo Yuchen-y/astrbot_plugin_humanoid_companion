@@ -22,7 +22,7 @@ from typing import Any, Awaitable, Callable
 from ..core import errors as E
 from ..core.textutil import estimate_tokens
 from ..inject.builder import make_temp_part
-from .candidates import Candidate, CandidateBuilder
+from .candidates import Candidate, CandidateBuilder, is_farewell
 from .delivery import Delivery
 from .desire import FIRE_THRESHOLD, UrgeManager
 from .group import GroupManager
@@ -323,12 +323,28 @@ class ProactiveEngine:
             self.group.prune(now)
         except Exception:
             pass
-        # 清理过期 pending 标记
+        # 清理过期 pending 标记；在途超时未确认 → 账本标 unknown（结果未知，不算发送失败）
         try:
             targets = self._targets_meta()
             for umo in targets:
                 pending = self._meta(f"proactive_pending:{umo}", None)
                 if isinstance(pending, dict) and (now - int(pending.get("ts", 0) or 0)) > PENDING_TTL_SECONDS * 2:
+                    lid = int(pending.get("ledger_id") or 0)
+                    if lid:
+                        try:
+                            self.db.update_ledger(
+                                lid,
+                                state="unknown",
+                                error="publish 在途超时未确认",
+                                meta={
+                                    "error_kind": "unknown",
+                                    "role_id": str(pending.get("role_id") or ""),
+                                    "via": "wake",
+                                    "error": "pending 超时未确认",
+                                },
+                            )
+                        except Exception:
+                            pass
                     self._set_meta(f"proactive_pending:{umo}", None)
         except Exception:
             pass
@@ -366,6 +382,9 @@ class ProactiveEngine:
             mode = "wake"
         if mode not in ("wake", "direct", "simulated"):
             mode = "wake"
+        # `simulated_message_enabled=true`：无论 generate_mode 是什么都按干跑（不真发、不记账）
+        if self._flag("simulated_message_enabled", False):
+            return "simulated"
         return mode
 
     # ------------------------------------------------------------------ 生成
@@ -385,13 +404,33 @@ class ProactiveEngine:
                 system_prompt = self.persona.system_prompt()
         except Exception:
             system_prompt = ""
+        provider_name = str(self.config.get_str("proactive_llm_provider_id", "") or "")
+        if self._flag("strict_proactive_provider", False):
+            if not provider_name:
+                return "", E.NOT_CONFIGURED, "strict_proactive_provider=true 但未配置 proactive_llm_provider_id"
+            try:
+                resolve = getattr(self.provider, "_resolve_provider", None)
+                if callable(resolve) and resolve(umo, provider_name) is None:
+                    return "", E.NO_PROVIDER, f"strict_proactive_provider=true：专用 provider「{provider_name}」不可用"
+            except Exception:
+                pass
+        # `max_output_tokens_enabled`：开启时给输出一个上限（按 max_message_length 估算）；
+        # 关闭时不传 max_tokens（0 = 不限制）。
+        if not self._flag("max_output_tokens_enabled", True):
+            max_tokens = 0
+        elif int(max_tokens or 0) <= 0:
+            try:
+                chars = max(20, int(self._int("max_message_length", 120)))
+            except Exception:
+                chars = 120
+            max_tokens = max(64, min(2048, chars * 2))
         try:
             res = await self.provider.chat(
                 prompt,
                 system_prompt=system_prompt,
                 umo=umo,
                 purpose="proactive",
-                provider_name=str(self.config.get_str("proactive_llm_provider_id", "") or ""),
+                provider_name=provider_name,
                 max_tokens=max_tokens,
             )
         except Exception as exc:
@@ -446,6 +485,360 @@ class ProactiveEngine:
             return None
         return candidates[0]
 
+    # ------------------------------------------------------------------ 决策辅助
+    def _last_user_text(self, role_id: str, user_id: str) -> str:
+        """最近一条用户消息（events.turn 的 text），供校验证据与诊断使用。"""
+        try:
+            for row in self.db.recent_events(role_id, user_id, limit=6, kinds=["turn"]):
+                t = str(row["text"] or "").strip()
+                if t:
+                    return t
+        except Exception:
+            pass
+        return ""
+
+    def _last_turn_ts(self, role_id: str, user_id: str) -> int:
+        """最近一条用户消息的时间戳（供收尾窗口判断）。"""
+        try:
+            for row in self.db.recent_events(role_id, user_id, limit=6, kinds=["turn"]):
+                if str(row["text"] or "").strip():
+                    return int(row["ts"] or 0)
+        except Exception:
+            pass
+        return 0
+
+    def _closing_window_note(self, role_id: str, user_id: str, now: int) -> str:
+        """`closing_guard_prompt_enabled`：对方刚道别时给生成/提示加一句收尾约束。"""
+        if not self._flag("closing_guard_prompt_enabled", False):
+            return ""
+        last_text = self._last_user_text(role_id, user_id)
+        if not last_text or not is_farewell(last_text):
+            return ""
+        win = max(0, self._int("closing_guard_window_seconds", 1800))
+        last_ts = self._last_turn_ts(role_id, user_id)
+        if win and last_ts and (now - last_ts) > win:
+            return ""
+        return "【收尾提示】对方刚在道别/结束这次对话；如需回应请简短自然地收尾，不要开新话题、不要追问或纠缠。"
+
+    async def _llm_gate(
+        self,
+        umo: str,
+        role_id: str,
+        user_id: str,
+        cand: Candidate,
+        *,
+        last_user_text: str = "",
+    ) -> tuple[bool, str]:
+        """`llm_gate`：先让模型判断此刻该不该主动发（YES/NO）；失败或结果不明确时放行。"""
+        if not self._flag("llm_gate", True):
+            return True, ""
+        if self.provider is None:
+            return True, ""
+        try:
+            recent = " / ".join(self._recent_texts(umo, limit=3)) or "（无）"
+        except Exception:
+            recent = "（无）"
+        gate_prompt = (
+            "【LLM 闸门】系统判断此刻可能适合主动发一条消息。请只回答 YES 或 NO：现在适合主动找对方说话吗？\n"
+            f"由头：{cand.kind}（{cand.intent}）；理由：{str(cand.reason or '-')[:80]}\n"
+            f"对方最近消息：{str(last_user_text or '（无）')[:80]}\n"
+            f"你最近说过：{recent[:120]}\n"
+            "只回答 YES 或 NO，不要解释。"
+        )
+        text, code, _detail = await self._generate(gate_prompt, umo, max_tokens=8)
+        if code != E.OK or not str(text or "").strip():
+            return True, ""
+        low = str(text).strip().lower()
+        head = low[:12]
+        if head.startswith(("no", "nope", "不", "否", "别", "暂", "不要", "先不")):
+            return False, "LLM 闸门：现在不适合主动发消息"
+        return True, ""
+
+    def _verify_kwargs(
+        self,
+        umo: str,
+        role_id: str,
+        user_id: str,
+        cand: Candidate,
+        *,
+        is_group: bool,
+        recent_lines: list[str],
+        state_lines: list[str],
+    ) -> dict[str, Any]:
+        """组装校验上下文：同事件 / 跨用户 / 在途 / 证据（无依据当下活动）。"""
+        payload = cand.payload or {}
+        same: list[str] = []
+        cross: list[str] = []
+        inflight: list[str] = []
+        try:
+            for row in self.db.recent_events(role_id, user_id, limit=8, kinds=["proactive"]):
+                t = str(row["text"] or "").strip()
+                if t and not t.startswith("[主动消息]"):
+                    same.append(t)
+        except Exception:
+            pass
+        if not is_group:
+            try:
+                for other_rel in self.db.list_relations(role_id) or []:
+                    other = str(getattr(other_rel, "user_id", "") or "")
+                    if not other or other == str(user_id):
+                        continue
+                    for row in self.db.recent_events(role_id, other, limit=2, kinds=["proactive"]):
+                        t = str(row["text"] or "").strip()
+                        if t and not t.startswith("[主动消息]"):
+                            cross.append(t)
+            except Exception:
+                pass
+        try:
+            for row in self.db.recent_ledger(umo=umo, limit=6, states=("pending", "unknown")):
+                t = str(row["text"] or "").strip()
+                if t:
+                    inflight.append(t)
+        except Exception:
+            pass
+        evidence_raw: list[str] = list(recent_lines or []) + list(state_lines or [])
+        evidence_raw.append(self._last_user_text(role_id, user_id))
+        for key in (
+            "activity",
+            "period",
+            "about",
+            "topic",
+            "title",
+            "summary",
+            "text",
+            "last_user_text",
+            "last_bot_text",
+        ):
+            val = payload.get(key)
+            if val:
+                evidence_raw.append(str(val))
+        evidence_raw.append(str(getattr(cand, "reason", "") or ""))
+        try:
+            evidence_raw.append(json.dumps(payload, ensure_ascii=False))
+        except Exception:
+            pass
+        evidence = [str(x) for x in evidence_raw if str(x or "").strip()]
+        return {
+            "recent_texts": self._recent_texts(umo),
+            "intent": cand.intent,
+            "cross_user_texts": cross,
+            "same_event_texts": same,
+            "inflight_texts": inflight,
+            "evidence": evidence,
+        }
+
+    def _pre_send_recheck(
+        self,
+        umo: str,
+        now: int,
+        *,
+        manual: bool = False,
+        is_group: bool = False,
+        record: bool = True,
+    ) -> dict[str, Any] | None:
+        """发送前复核：平台熔断 + 安静时段（手动触发时跳过）。返回拦截结果或 None。
+
+        `record=False`（干跑预览）只判断不记账、不写任何状态。复核时间取 `now` 与时钟的较大值，
+        这样生成耗时跨入安静/熔断窗口时也能拦住。
+        """
+        check_at = int(now)
+        try:
+            check_at = max(check_at, int(self.clock.ts()))
+        except Exception:
+            pass
+        try:
+            left = int(self.delivery.platform_breaker_left(umo, check_at))
+        except Exception:
+            left = 0
+        if left > 0:
+            detail = f"平台熔断中（剩余 {left} 秒）"
+            if record:
+                self.delivery.record_skipped(umo, code=E.BREAKER_OPEN, detail=detail, gates=[], now=now)
+            return {"ok": False, "code": E.BREAKER_OPEN, "detail": detail, "via": "recheck", "gates": []}
+        if manual or not self._flag("pre_send_quiet_recheck", True):
+            return None
+        try:
+            ok, code, detail = self.guards.check_quiet(check_at, False)
+        except Exception:
+            return None
+        if not ok:
+            if record:
+                self.delivery.record_skipped(umo, code=code, detail=detail, gates=[], now=now)
+            return {"ok": False, "code": code, "detail": detail, "via": "recheck", "gates": []}
+        return None
+
+    def _consume_after_send(self, umo: str, cand: Candidate, now: int) -> None:
+        """发送后的候选状态推进：由头 anchor 消费、约定到点记录。"""
+        payload = cand.payload or {}
+        anchor_id = str(payload.get("anchor_id") or "")
+        if anchor_id:
+            try:
+                self.candidates.consume_anchor(umo, anchor_id, now)
+            except Exception:
+                pass
+        if cand.kind == "anchor" or str(payload.get("kind") or "") == "time":
+            try:
+                self._set_meta(f"cue_followup_last:{umo}", now)
+            except Exception:
+                pass
+
+    def _why_payload(
+        self,
+        candidates: list[Candidate],
+        cand: Candidate | None,
+        *,
+        mode: str,
+        now: int,
+        dry_run: bool = False,
+        reason: str = "",
+    ) -> dict[str, Any]:
+        return {
+            "ts": int(now),
+            "mode": mode,
+            "dry_run": bool(dry_run),
+            "chosen": cand.to_dict() if cand is not None else None,
+            "candidates": [c.to_dict() for c in (candidates or [])[:8]],
+            "reason": reason,
+        }
+
+    def _record_why(self, umo: str, payload: dict[str, Any]) -> None:
+        try:
+            self._set_meta(f"proactive_why:{umo}", payload)
+        except Exception:
+            pass
+
+    def why(self, umo: str) -> dict[str, Any]:
+        """最近一次决策记录（候选排序、选中原因、闸门结果），供 /companion why 与面板展示。"""
+        data = self._meta(f"proactive_why:{umo}", None)
+        last = self._meta(f"last_proactive:{umo}", None)
+        return {
+            "umo": umo,
+            "why": data if isinstance(data, dict) else None,
+            "last_proactive": last if isinstance(last, dict) else None,
+            "status": self.status(umo),
+        }
+
+    def budget_summary(self, umo: str = "") -> dict[str, Any]:
+        """当前额度口径：按账本现算（hourly/daily），不再依赖 proactive_budget 表。"""
+        now = int(self.clock.ts())
+        try:
+            start, _ = self.clock.local_day_bounds(now)
+        except Exception:
+            start = now - 86400
+        is_group = ":GroupMessage:" in str(umo or "")
+        try:
+            hourly = int(
+                self.db.count_ledger(umo=umo, since_ts=now - 3600, states=("pending", "delivered", "unknown"))
+            )
+            daily = int(
+                self.db.count_ledger(umo=umo, since_ts=start, states=("pending", "delivered", "unknown"))
+            )
+        except Exception:
+            hourly = daily = 0
+        hourly_cap = self._int("hourly_sends_cap", 16)
+        daily_cap = self._int("group_daily_total_cap", 0) if is_group else self._int("daily_sends_cap", 30)
+        return {
+            "umo": umo,
+            "hourly": hourly,
+            "hourly_cap": hourly_cap,
+            "daily": daily,
+            "daily_cap": daily_cap,
+            "remaining_hourly": max(0, hourly_cap - hourly) if hourly_cap else None,
+            "remaining_daily": max(0, daily_cap - daily) if daily_cap else None,
+            "source": "ledger",
+        }
+
+    async def preview(self, umo: str, **kwargs: Any) -> dict[str, Any]:
+        """预览：干跑一次（不发送、不记账、不更新任何状态）。"""
+        kwargs.pop("dry_run", None)
+        kwargs.setdefault("force", True)
+        return await self.try_once(umo, dry_run=True, **kwargs)
+
+    async def trigger(self, umo: str, **kwargs: Any) -> dict[str, Any]:
+        """手动触发：强制发送（仍走闸门；manual 跳过安静时段与阈值）。"""
+        kwargs.setdefault("force", True)
+        kwargs.setdefault("manual", True)
+        return await self.try_once(umo, **kwargs)
+
+    # ------------------------------------------------------------------ 事件接入
+    def observe_message(
+        self,
+        umo: str,
+        *,
+        role_id: str = "default",
+        user_id: str = "",
+        is_group: bool = False,
+        text: str = "",
+        sender_name: str = "",
+        now: int | None = None,
+        is_at: bool = False,
+        bot_names: tuple[str, ...] = (),
+    ) -> dict[str, Any]:
+        """用户入站消息：清零无回复计数；群聊交给 `group.observe`（群体验/被无视/读空气）。"""
+        ts = int(now if now is not None else self.clock.ts())
+        if not umo:
+            return {"ok": False, "code": E.INVALID_CONFIG, "detail": "缺少 umo"}
+        out: dict[str, Any] = {"ok": True, "umo": umo, "ts": ts}
+        # 事件状态：记录最近一次用户入站时间（followup / continue 候选由事件驱动）
+        self._set_meta(f"last_user_at:{umo}", ts)
+        if is_group:
+            try:
+                self.group.observe(umo, user_id, sender_name, text, ts)
+                st = self.group.state(umo)
+                out["ignored_streak"] = int(st.get("ignored_streak", 0) or 0)
+                # 事件驱动「读空气」：由主流程在用户消息入站后即可判断是否值得插话，
+                # 不依赖定时轮询（P1-5）。
+                air = self.group.air_decision(
+                    umo,
+                    user_id,
+                    sender_name,
+                    text,
+                    ts,
+                    is_at=bool(is_at),
+                    bot_names=bot_names,
+                )
+                out["air"] = air
+                out["should_join"] = bool(air.get("join"))
+            except Exception:
+                pass
+        else:
+            try:
+                rel = self.db.get_relation(role_id, user_id)
+                if rel is not None and int(getattr(rel, "no_reply_streak", 0) or 0) != 0:
+                    rel.no_reply_streak = 0
+                    self.db.save_relation(rel)
+                    out["no_reply_streak"] = 0
+            except Exception:
+                pass
+        return out
+
+    def note_user_message(self, umo: str, **kwargs: Any) -> dict[str, Any]:
+        """`observe_message` 的别名（main.py 入站消息处可调用任一个）。"""
+        return self.observe_message(umo, **kwargs)
+
+    def note_bot_message(
+        self,
+        umo: str,
+        *,
+        role_id: str = "default",
+        user_id: str = "",
+        text: str = "",
+        is_group: bool = False,
+        sender_name: str = "",
+        now: int | None = None,
+    ) -> dict[str, Any]:
+        """普通（非主动）bot 发言记账：更新 last_bot_at、群被无视/读空气状态。"""
+        ts = int(now if now is not None else self.clock.ts())
+        if not umo:
+            return {"ok": False, "code": E.INVALID_CONFIG, "detail": "缺少 umo"}
+        self._set_meta(f"last_bot_at:{umo}", ts)
+        if is_group:
+            try:
+                self.group.on_bot_message(umo, ts, proactive=False, text=text, bot_name=sender_name)
+            except Exception:
+                pass
+        return {"ok": True, "umo": umo, "ts": ts}
+
     # ------------------------------------------------------------------ 单次尝试
     async def try_once(
         self,
@@ -458,20 +851,54 @@ class ProactiveEngine:
         force: bool = False,
         manual: bool = False,
         intent: str = "",
+        dry_run: bool = False,
     ) -> dict[str, Any]:
-        """对单个会话尝试一次主动消息。"""
+        """对单个会话尝试一次主动消息。
+
+        `dry_run=True`（或 `generate_mode=simulated`）为干跑：走完闸门/候选/冲动/生成/校验，
+        但不发送、不写账本、不更新任何状态（冲动、pending、last_proactive、群状态都不动）。
+        """
         ts = int(now if now is not None else self.clock.ts())
         if not umo:
             return {"ok": False, "code": E.INVALID_CONFIG, "detail": "缺少 umo"}
+        mode = self._mode()
+        dry = bool(dry_run or mode == "simulated")
+        if not self._flag("intent_layer", True):
+            # intent_layer 关闭时不按调用方传入的 intent 过滤候选（交给候选优先级裁决）
+            intent = ""
+
+        def _skip(
+            code: str,
+            detail: str,
+            gates: list[dict[str, Any]] | None = None,
+            **extra: Any,
+        ) -> dict[str, Any]:
+            if not dry:
+                self.delivery.record_skipped(umo, code=code, detail=detail, gates=gates, now=ts)
+            out: dict[str, Any] = {
+                "ok": False,
+                "code": code,
+                "detail": detail,
+                "gates": gates or [],
+                "dry_run": dry,
+            }
+            out.update(extra)
+            return out
+
         if is_group:
             if not self._flag("allow_group_chat", True):
-                return {"ok": False, "code": E.DISABLED, "detail": "allow_group_chat=false"}
+                return _skip(E.DISABLED, "allow_group_chat=false")
         elif not self._flag("proactive_enabled", True):
-            return {"ok": False, "code": E.DISABLED, "detail": "proactive_enabled=false"}
+            return _skip(E.DISABLED, "proactive_enabled=false")
 
         pending = self._pending(umo)
         if pending is not None:
-            return {"ok": False, "code": E.ALREADY_PENDING, "detail": "已有待发送的主动消息"}
+            return {
+                "ok": False,
+                "code": E.ALREADY_PENDING,
+                "detail": "已有待发送的主动消息",
+                "dry_run": dry,
+            }
 
         rel = None
         if not is_group and self.state is not None:
@@ -495,31 +922,42 @@ class ProactiveEngine:
             asleep=asleep,
             ignore_quiet=manual,
             kind="group" if is_group else "private",
+            persist=not dry,
         )
         if not gates.allowed:
-            self.delivery.record_skipped(umo, code=gates.code, detail=gates.detail, gates=gates.checks, now=ts)
-            return {"ok": False, "code": gates.code, "detail": gates.detail, "gates": gates.checks}
+            return _skip(gates.code, gates.detail, gates.checks)
 
-        # 冲动结算（私聊）
-        if not is_group:
-            affinity = float(getattr(rel, "affinity", 50.0) or 0.0) if rel is not None else 50.0
-            mood_factor = 1.0
-            try:
-                if rel is not None:
-                    mood_factor = max(0.5, min(1.8, 1.0 + float(rel.mood) / 100.0))
-            except Exception:
-                mood_factor = 1.0
-            recent_talk = 0.0
+        # 冲动结算（私聊；群聊也按同一口径结算一个「冲动」供 group_min_urge 用）
+        urge_value: float | None = None
+        affinity = float(getattr(rel, "affinity", 50.0) or 0.0) if rel is not None else 50.0
+        mood_factor = 1.0
+        try:
             if rel is not None:
-                last_talk = int(getattr(rel, "last_talk_at", 0) or 0)
-                window = self._int("recent_talk_minutes", 0) * 60
-                if window and last_talk and (ts - last_talk) < window:
-                    recent_talk = float(ts - last_talk)
+                mood_factor = max(0.5, min(1.8, 1.0 + float(rel.mood) / 100.0))
+        except Exception:
+            mood_factor = 1.0
+        recent_talk = 0.0
+        if rel is not None:
+            last_talk = int(getattr(rel, "last_talk_at", 0) or 0)
+            window = self._int("recent_talk_minutes", 0) * 60
+            if window and last_talk and (ts - last_talk) < window:
+                recent_talk = float(ts - last_talk)
+        quiet = False
+        try:
+            quiet = self.clock.is_quiet(self._int("quiet_start", 23), self._int("quiet_end", 7), ts)
+        except Exception:
             quiet = False
-            try:
-                quiet = self.clock.is_quiet(self._int("quiet_start", 23), self._int("quiet_end", 7), ts)
-            except Exception:
-                quiet = False
+        if dry:
+            # 干跑：只读预览，不落盘
+            value = self.urge.preview(
+                umo,
+                ts,
+                affinity=affinity,
+                mood_factor=mood_factor,
+                recent_talk_seconds=recent_talk,
+                quiet=quiet,
+            )
+        else:
             value = self.urge.settle(
                 umo,
                 ts,
@@ -528,20 +966,30 @@ class ProactiveEngine:
                 recent_talk_seconds=recent_talk,
                 quiet=quiet,
             )
-            if not force and value < FIRE_THRESHOLD:
-                detail = f"冲动值 {value:.2f} < {FIRE_THRESHOLD:.2f}"
-                self.delivery.record_skipped(umo, code=E.LOW_URGE, detail=detail, gates=gates.checks, now=ts)
-                return {"ok": False, "code": E.LOW_URGE, "detail": detail, "gates": gates.checks}
+        urge_value = value
+        if is_group:
+            threshold = float(self._float("group_min_urge", 0.5))
+            if not force and value < threshold:
+                detail = f"群冲动值 {value:.2f} < {threshold:.2f}"
+                return _skip(E.LOW_URGE, detail, gates.checks, urge=round(value, 2))
+        elif not force and value < FIRE_THRESHOLD:
+            detail = f"冲动值 {value:.2f} < {FIRE_THRESHOLD:.2f}"
+            return _skip(E.LOW_URGE, detail, gates.checks, urge=round(value, 2))
 
         # 候选
         if is_group:
             candidates = self.candidates.group_candidates(umo, ts)
         else:
             candidates = self.candidates.private_candidates(umo, role_id, user_id, rel, ts)
+        if not self._flag("planning_enabled", True):
+            planning_kinds = ("loop", "anchor")
+            candidates = [c for c in candidates if c.kind not in planning_kinds]
         cand = self._pick(candidates, intent)
         if cand is None:
-            self.delivery.record_skipped(umo, code=E.NO_CANDIDATE, detail="没有合适的由头", gates=gates.checks, now=ts)
-            return {"ok": False, "code": E.NO_CANDIDATE, "detail": "没有合适的由头", "gates": gates.checks}
+            detail = "没有合适的由头"
+            if intent:
+                detail = f"没有匹配意图「{intent}」的由头"
+            return _skip(E.NO_CANDIDATE, detail, gates.checks, urge=round(value, 2))
 
         activity = str((cand.payload or {}).get("activity") or "")
         period = str((cand.payload or {}).get("period") or "")
@@ -552,6 +1000,10 @@ class ProactiveEngine:
             except Exception:
                 activity = ""
         state_lines = self._state_lines(role_id, user_id, rel, ts, is_group)
+        if not is_group:
+            closing_note = self._closing_window_note(role_id, user_id, ts)
+            if closing_note:
+                state_lines = list(state_lines) + [closing_note]
         if is_group:
             recent_lines = self.group.recent_lines(umo)
         else:
@@ -563,8 +1015,110 @@ class ProactiveEngine:
         except Exception:
             persona_name = ""
 
-        mode = self._mode()
-        if mode == "wake" and self.context is not None or mode == "wake" and self.wake_fn is not None:
+        last_user_text = self._last_user_text(role_id, user_id)
+
+        if dry:
+            # 干跑预览同样走过发送前复核，但不记账、不改状态
+            blocked = self._pre_send_recheck(
+                umo, ts, manual=manual, is_group=is_group, record=False
+            )
+            if blocked is not None:
+                blocked["dry_run"] = True
+                blocked["kind"] = cand.kind
+                blocked["intent"] = cand.intent
+                return blocked
+            prompt = self.candidates.build_prompt(
+                cand,
+                is_group=is_group,
+                recent_lines=recent_lines,
+                state_lines=state_lines,
+                activity=activity,
+                period=period,
+                persona_name=persona_name,
+            )
+            text, code, detail = await self._generate(prompt, umo)
+            if code != E.OK:
+                return {
+                    "ok": False,
+                    "code": code,
+                    "detail": detail,
+                    "kind": cand.kind,
+                    "intent": cand.intent,
+                    "dry_run": True,
+                    "urge": round(value, 2),
+                }
+            kwargs = self._verify_kwargs(
+                umo,
+                role_id,
+                user_id,
+                cand,
+                is_group=is_group,
+                recent_lines=recent_lines,
+                state_lines=state_lines,
+            )
+            vr = verify_text(text, self.config, **kwargs)
+            why = self._why_payload(
+                candidates,
+                cand,
+                mode=mode,
+                now=ts,
+                dry_run=True,
+                reason="preview：未发送，未记账",
+            )
+            why["verify"] = vr.to_dict()
+            why["urge"] = round(value, 2)
+            return {
+                "ok": bool(vr.ok),
+                "code": E.OK if vr.ok else vr.code,
+                "detail": "预览（未发送，未记账）" if vr.ok else vr.detail,
+                "kind": cand.kind,
+                "intent": cand.intent,
+                "text": vr.text if vr.ok else text,
+                "raw": text,
+                "dry_run": True,
+                "verify": vr.to_dict(),
+                "why": why,
+                "candidates": [c.to_dict() for c in candidates[:8]],
+                "urge": round(value, 2),
+            }
+
+        # 发送前复核：平台熔断 + 安静时段（direct 与 wake、私聊与群聊共用）
+        blocked = self._pre_send_recheck(umo, ts, manual=manual, is_group=is_group)
+        if blocked is not None:
+            return blocked
+
+        # LLM 闸门：先让模型判断该不该发（默认开；provider 不可用/结果不明确时放行）
+        allowed, gate_detail = await self._llm_gate(
+            umo, role_id, user_id, cand, last_user_text=last_user_text
+        )
+        if not allowed:
+            self._record_why(
+                umo,
+                self._why_payload(
+                    candidates,
+                    cand,
+                    mode=mode,
+                    now=ts,
+                    dry_run=False,
+                    reason=f"LLM 闸门未通过：{gate_detail}",
+                ),
+            )
+            return _skip(E.LOW_URGE, gate_detail, gates.checks, urge=round(value, 2))
+
+        # 候选决策记录（why）：发送/唤醒前落盘，便于诊断
+        self._record_why(
+            umo,
+            self._why_payload(
+                candidates,
+                cand,
+                mode=mode,
+                now=ts,
+                dry_run=False,
+                reason="选中候选并进入生成",
+            ),
+        )
+
+        if mode == "wake" and (self.context is not None or self.wake_fn is not None):
             return await self._try_wake(
                 umo,
                 cand,
@@ -578,9 +1132,10 @@ class ProactiveEngine:
                 persona_name=persona_name,
                 gates=gates.checks,
                 now=ts,
+                manual=manual,
             )
 
-        # direct / simulated
+        # direct
         prompt = self.candidates.build_prompt(
             cand,
             is_group=is_group,
@@ -590,65 +1145,136 @@ class ProactiveEngine:
             period=period,
             persona_name=persona_name,
         )
-        recent_texts = self._recent_texts(umo)
         text, code, detail = await self._generate(prompt, umo)
         if code != E.OK:
             self.delivery.record_failure(
-                umo, user_id=user_id, role_id=role_id, kind=cand.kind, intent=cand.intent,
-                code=code, detail=detail, gates=gates.checks, now=ts,
+                umo,
+                user_id=user_id,
+                role_id=role_id,
+                kind=cand.kind,
+                intent=cand.intent,
+                code=code,
+                detail=detail,
+                gates=gates.checks,
+                is_group=is_group,
+                error_kind="llm",
+                now=ts,
             )
-            return {"ok": False, "code": code, "detail": detail, "kind": cand.kind, "intent": cand.intent}
+            return {
+                "ok": False,
+                "code": code,
+                "detail": detail,
+                "kind": cand.kind,
+                "intent": cand.intent,
+            }
 
-        vr = verify_text(text, self.config, recent_texts=recent_texts, intent=cand.intent)
-        attempts = max(0, self._int("remedy_retry_attempts", 2)) if self._flag("remedy_retry_enabled", True) else 0
+        verify_kw = self._verify_kwargs(
+            umo,
+            role_id,
+            user_id,
+            cand,
+            is_group=is_group,
+            recent_lines=recent_lines,
+            state_lines=state_lines,
+        )
+        vr = verify_text(text, self.config, **verify_kw)
+        attempts = (
+            max(0, self._int("remedy_retry_attempts", 2)) if self._flag("remedy_retry_enabled", True) else 0
+        )
         attempt = 0
         while not vr.ok and attempt < attempts:
             attempt += 1
+            # 补救带原指令：原 prompt + 失败原因 + 明确要求
             remedy_prompt = (
                 prompt
-                + f"\n\n上一次的输出不合格（{vr.code}: {vr.detail}），请换一种说法，直接输出要发的那条消息。"
+                + f"\n\n【补救】上一次的输出不合格（{vr.code}: {vr.detail}）。"
+                + "请仍然按上面的任务重写一条合格消息，只输出要发的那条消息本身，不要解释、不要加引号。"
             )
             text2, code2, detail2 = await self._generate(remedy_prompt, umo)
             if code2 != E.OK:
                 break
-            vr = verify_text(text2, self.config, recent_texts=recent_texts, intent=cand.intent)
+            vr = verify_text(text2, self.config, **verify_kw)
         if not vr.ok:
             self.delivery.record_failure(
-                umo, user_id=user_id, role_id=role_id, kind=cand.kind, intent=cand.intent,
-                code=vr.code, detail=vr.detail, gates=gates.checks, now=ts,
+                umo,
+                user_id=user_id,
+                role_id=role_id,
+                kind=cand.kind,
+                intent=cand.intent,
+                code=vr.code,
+                detail=vr.detail,
+                gates=gates.checks,
+                is_group=is_group,
+                error_kind="verify",
+                now=ts,
             )
-            return {"ok": False, "code": vr.code, "detail": vr.detail, "kind": cand.kind, "intent": cand.intent}
+            return {
+                "ok": False,
+                "code": vr.code,
+                "detail": vr.detail,
+                "kind": cand.kind,
+                "intent": cand.intent,
+            }
 
         text = vr.text
-        if mode == "simulated" or self._flag("simulated_message_enabled", False):
-            ledger_id = self.delivery._ledger_add(
-                umo, user_id=user_id, kind=cand.kind, intent=cand.intent, text=text,
-                state="delivered", idempotency_key=f"{umo}:{cand.kind}:{ts}", meta={"simulated": True}, now=ts,
-            )
-            self.delivery.record_sent(
-                umo, user_id=user_id, role_id=role_id, kind=cand.kind, intent=cand.intent, text=text,
-                ledger_id=ledger_id, via="simulated", gates=gates.checks, now=ts,
-            )
-            self._after_sent_common(umo, role_id, user_id, cand, text, is_group, ts)
-            return {"ok": True, "code": E.OK, "detail": "模拟发送（未真正发出）", "kind": cand.kind, "intent": cand.intent, "text": text, "via": "simulated"}
-
         ledger_id = self.delivery._ledger_add(
-            umo, user_id=user_id, kind=cand.kind, intent=cand.intent, text=text,
-            state="pending", idempotency_key=f"{umo}:{cand.kind}:{ts}", meta={"gates": gates.checks}, now=ts,
+            umo,
+            user_id=user_id,
+            kind=cand.kind,
+            intent=cand.intent,
+            text=text,
+            state="pending",
+            idempotency_key=f"{umo}:{cand.kind}:{ts}",
+            meta={"gates": gates.checks, "is_group": is_group},
+            now=ts,
         )
-        burst = await self.delivery.send_burst(umo, text)
+        burst = await self.delivery.send_burst(
+            umo,
+            text,
+            allow_burst=self._flag("allow_burst", True) if not is_group else None,
+            max_parts=int((cand.payload or {}).get("max_parts") or 0) or None,
+        )
         if not burst.ok:
+            err_kind = str(getattr(burst, "error_kind", "") or "send")
             self.delivery.record_failure(
-                umo, user_id=user_id, role_id=role_id, kind=cand.kind, intent=cand.intent,
-                code=E.SEND_FAILED, detail=burst.detail, ledger_id=ledger_id, gates=gates.checks, now=ts,
+                umo,
+                user_id=user_id,
+                role_id=role_id,
+                kind=cand.kind,
+                intent=cand.intent,
+                code=E.SEND_FAILED,
+                detail=burst.detail,
+                ledger_id=ledger_id,
+                gates=gates.checks,
+                is_group=is_group,
+                error_kind=err_kind,
+                now=ts,
             )
-            return {"ok": False, "code": E.SEND_FAILED, "detail": burst.detail, "kind": cand.kind, "intent": cand.intent}
+            self._set_meta(f"last_proactive_error:{umo}", {"ts": ts, "kind": err_kind, "detail": burst.detail})
+            return {
+                "ok": False,
+                "code": E.SEND_FAILED,
+                "detail": burst.detail,
+                "kind": cand.kind,
+                "intent": cand.intent,
+                "error_kind": err_kind,
+            }
 
         self.delivery.record_sent(
-            umo, user_id=user_id, role_id=role_id, kind=cand.kind, intent=cand.intent, text=text,
-            ledger_id=ledger_id, via="direct", parts=len(burst.parts), gates=gates.checks, now=ts,
+            umo,
+            user_id=user_id,
+            role_id=role_id,
+            kind=cand.kind,
+            intent=cand.intent,
+            text=text,
+            ledger_id=ledger_id,
+            via="direct",
+            parts=len(burst.parts),
+            gates=gates.checks,
+            is_group=is_group,
+            now=ts,
         )
-        await self.delivery.write_history(umo, text)
+        await self.delivery.write_history(umo, text, is_group=is_group)
         await self.delivery.capture_memory(role_id, umo, text, is_group=is_group, now=ts)
         self._after_sent_common(umo, role_id, user_id, cand, text, is_group, ts)
         return {
@@ -672,7 +1298,7 @@ class ProactiveEngine:
         is_group: bool,
         now: int,
     ) -> None:
-        """发送后的公共记账：扣减冲动、群状态、问候/话题时间。"""
+        """发送后的公共记账：扣减冲动、群状态、问候/话题时间、由头消费。"""
         if not is_group:
             try:
                 self.urge.consume(umo, now)
@@ -680,12 +1306,25 @@ class ProactiveEngine:
                 pass
             if cand.kind == "greeting":
                 self._set_meta(f"greeting_last:{umo}", now)
+            self._consume_after_send(umo, cand, now)
         else:
-            self.group.on_bot_message(umo, now, proactive=True)
+            payload = cand.payload or {}
+            key = str(payload.get("topic_key") or "")
+            try:
+                self.group.on_bot_message(umo, now, proactive=True, text=text)
+            except Exception:
+                pass
+            try:
+                self.group.mark_proactive(umo, now)
+            except Exception:
+                pass
             if cand.kind == "group_topic":
-                self.group.mark_topic(umo, now)
+                self.group.mark_topic(umo, now, key=key)
             elif cand.kind == "group_icebreak":
-                self.group.mark_icebreak(umo, now)
+                self.group.mark_icebreak(umo, now, key=key)
+            elif cand.kind == "group_closeout":
+                self.group.mark_closeout(umo, now)
+
 
     # ------------------------------------------------------------------ wake 模式
     async def _wake(self, umo: str, cue: str) -> tuple[bool, str]:
@@ -726,6 +1365,7 @@ class ProactiveEngine:
         persona_name: str,
         gates: list[dict[str, Any]],
         now: int,
+        manual: bool = False,
     ) -> dict[str, Any]:
         cue = self.candidates.build_cue(
             cand,
@@ -757,14 +1397,26 @@ class ProactiveEngine:
             "role_id": role_id,
             "is_group": is_group,
             "gates": gates,
+            "payload": dict(cand.payload or {}),
+            "manual": bool(manual),
         }
         self._set_pending(umo, pending)
         ok, detail = await self._wake(umo, cue)
         if not ok:
             self._set_pending(umo, None)
             self.delivery.record_failure(
-                umo, user_id=user_id, role_id=role_id, kind=cand.kind, intent=cand.intent,
-                code=E.WAKE_FAILED, detail=detail, ledger_id=ledger_id, gates=gates, now=now,
+                umo,
+                user_id=user_id,
+                role_id=role_id,
+                kind=cand.kind,
+                intent=cand.intent,
+                code=E.WAKE_FAILED,
+                detail=detail,
+                ledger_id=ledger_id,
+                gates=gates,
+                is_group=is_group,
+                error_kind="wake",
+                now=now,
             )
             return {"ok": False, "code": E.WAKE_FAILED, "detail": detail, "kind": cand.kind, "intent": cand.intent}
         return {
@@ -873,31 +1525,66 @@ class ProactiveEngine:
         intent = str(pending.get("intent") or "warm_small")
         ledger_id = int(pending.get("ledger_id") or 0)
         gates = pending.get("gates") if isinstance(pending.get("gates"), list) else []
+        payload = pending.get("payload") if isinstance(pending.get("payload"), dict) else {}
+        cue = str(pending.get("cue") or "")
+        cand = Candidate(kind=kind, intent=intent, reason="", payload=dict(payload))
 
         raw = _resp_text(resp)
-        recent_texts = self._recent_texts(umo)
-        vr = verify_text(raw, self.config, recent_texts=recent_texts, intent=intent)
+        if self.state is not None and not is_group:
+            try:
+                rel = self.state.get_or_create(role_id, user_id)
+            except Exception:
+                rel = None
+        else:
+            rel = None
+        state_lines = self._state_lines(role_id, user_id, rel, now, is_group)
+        if is_group:
+            recent_lines = self.group.recent_lines(umo)
+        else:
+            recent_lines = self.candidates.recent_context(role_id, user_id, now)
+        verify_kw = self._verify_kwargs(
+            umo,
+            role_id,
+            user_id,
+            cand,
+            is_group=is_group,
+            recent_lines=recent_lines,
+            state_lines=state_lines,
+        )
+        vr = verify_text(raw, self.config, **verify_kw)
         attempts = max(0, self._int("remedy_retry_attempts", 2)) if self._flag("remedy_retry_enabled", True) else 0
         attempt = 0
         while not vr.ok and attempt < attempts:
             attempt += 1
+            # 补救带原指令：原始 wake 任务提示 + 失败原因 + 明确要求
             remedy_prompt = (
                 "【主动消息补救】你现在要主动给对方发一条消息。"
-                f"\n上一次的输出不合格（{vr.code}: {vr.detail}）。"
-                "\n请重新写一条自然、口语化的消息，只输出消息本身，不要解释、不要加引号、不要提“主动消息”。"
+                + (f"\n【原始任务】\n{cue}\n" if cue else "")
+                + f"\n上一次的输出不合格（{vr.code}: {vr.detail}）。"
+                + "\n请仍然按上面的任务重新写一条自然、口语化的消息，只输出消息本身，不要解释、不要加引号、不要提“主动消息”。"
             )
             text2, code2, detail2 = await self._generate(remedy_prompt, umo)
             if code2 != E.OK:
                 break
-            vr2 = verify_text(text2, self.config, recent_texts=recent_texts, intent=intent)
+            vr2 = verify_text(text2, self.config, **verify_kw)
             if vr2.ok:
                 vr = vr2
                 break
             vr = vr2
         if not vr.ok:
             self.delivery.record_failure(
-                umo, user_id=user_id, role_id=role_id, kind=kind, intent=intent,
-                code=vr.code, detail=vr.detail, ledger_id=ledger_id, gates=gates, now=now,
+                umo,
+                user_id=user_id,
+                role_id=role_id,
+                kind=kind,
+                intent=intent,
+                code=vr.code,
+                detail=vr.detail,
+                ledger_id=ledger_id,
+                gates=gates,
+                is_group=is_group,
+                error_kind="verify",
+                now=now,
             )
             self._set_pending(umo, None)
             try:
@@ -910,10 +1597,19 @@ class ProactiveEngine:
         if raw.strip() != text:
             _set_resp_text(resp, text)
         self.delivery.record_sent(
-            umo, user_id=user_id, role_id=role_id, kind=kind, intent=intent, text=text,
-            ledger_id=ledger_id, via="wake", gates=gates, now=now,
+            umo,
+            user_id=user_id,
+            role_id=role_id,
+            kind=kind,
+            intent=intent,
+            text=text,
+            ledger_id=ledger_id,
+            via="wake",
+            gates=gates,
+            is_group=is_group,
+            now=now,
         )
-        self._after_sent_common(umo, role_id, user_id, Candidate(kind, intent), text, is_group, now)
+        self._after_sent_common(umo, role_id, user_id, cand, text, is_group, now)
         await self.delivery.capture_memory(role_id, umo, text, is_group=is_group, now=now)
         try:
             event.set_extra("_hc_proactive_result", {"ok": True, "code": E.OK, "text": text, "kind": kind, "intent": intent})
@@ -975,21 +1671,24 @@ class ProactiveEngine:
 
     # ------------------------------------------------------------------ 普通轮提示
     def hint_block(self, umo: str, role_id: str, user_id: str, is_group: bool, now: int) -> str:
-        """普通对话轮里给角色一点“主动念头”的提示（可关）。"""
-        if is_group or not self._flag("opportunity_evidence_enabled", True):
+        """普通对话轮里给角色一点“主动念头”的提示（可关）；开启收尾提示时附道别约束。"""
+        if is_group:
             return ""
-        if not self._flag("proactive_enabled", True):
-            return ""
-        try:
-            value = self.urge.load(umo).value
-        except Exception:
-            value = 0.0
-        if value < FIRE_THRESHOLD * 0.6:
-            return ""
-        return (
-            f"【此刻的念头】你有点想主动找对方说话（想说话的冲动 {value:.1f}/{FIRE_THRESHOLD:.1f}）。"
-            "这只是你心里的念头，不用现在说出来。"
-        )
+        parts: list[str] = []
+        if self._flag("opportunity_evidence_enabled", True) and self._flag("proactive_enabled", True):
+            try:
+                value = self.urge.load(umo).value
+            except Exception:
+                value = 0.0
+            if value >= FIRE_THRESHOLD * 0.6:
+                parts.append(
+                    f"【此刻的念头】你有点想主动找对方说话（想说话的冲动 {value:.1f}/{FIRE_THRESHOLD:.1f}）。"
+                    "这只是你心里的念头，不用现在说出来。"
+                )
+        closing = self._closing_window_note(role_id, user_id, now)
+        if closing:
+            parts.append(closing)
+        return "\n".join(parts)
 
     # ------------------------------------------------------------------ 诊断
     def explain(self, umo: str) -> str:
@@ -1012,4 +1711,27 @@ class ProactiveEngine:
                     lines.append("未通过的闸门：" + "；".join(f"{c['name']}={c['code']}" for c in bad))
         else:
             lines.append("上次尝试：暂无记录")
+        # 最近一次决策（why）：候选、选中、校验
+        why = self._meta(f"proactive_why:{umo}", None)
+        if isinstance(why, dict):
+            chosen = why.get("chosen") if isinstance(why.get("chosen"), dict) else None
+            cands = why.get("candidates") if isinstance(why.get("candidates"), list) else []
+            lines.append(
+                f"最近决策：{why.get('ts')} 模式={why.get('mode') or '-'}；候选 {len(cands)} 个"
+                + (f"，选中 {chosen.get('kind')}（{chosen.get('reason') or '-'}）" if chosen else "，未选中")
+            )
+            if why.get("reason"):
+                lines.append(f"说明：{why.get('reason')}")
+            vf = why.get("verify") if isinstance(why.get("verify"), dict) else None
+            if vf is not None:
+                lines.append(f"预览校验：{'通过' if vf.get('ok') else '未通过'}（{vf.get('code') or '-'}）")
+        # 额度（按账本现算）
+        try:
+            bs = self.budget_summary(umo)
+            lines.append(
+                f"额度：小时 {bs.get('hourly')}/{bs.get('hourly_cap')}，"
+                f"今日 {bs.get('daily')}/{bs.get('daily_cap')}（口径：{bs.get('source')}）"
+            )
+        except Exception:
+            pass
         return "\n".join(lines)

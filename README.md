@@ -1,6 +1,6 @@
 # astrbot_plugin_humanoid_companion（拟人陪伴）
 
-AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.10（M4 + 正式默认值 + 面板桥接修复 + 配置页中文说明与模型下拉 + 界面美化 + 面板备份/导入按钮）**。
+AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.11（M1–M4 + 合并补全：角色/记忆/主动/生活四域能力 + 配置诚实化）**。
 
 > 设计文档：[docs/DESIGN.md](docs/DESIGN.md)；记忆方案：[docs/M2_MEMORY.md](docs/M2_MEMORY.md)；主动消息：[docs/M3_PROACTIVE.md](docs/M3_PROACTIVE.md)；面板与桥接：[docs/M4_PANEL_BRIDGE.md](docs/M4_PANEL_BRIDGE.md)；变更记录：[CHANGELOG.md](CHANGELOG.md)
 
@@ -17,7 +17,8 @@ AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪
 | 修复 | `1.0.0-beta.7` | 移除脚本内误写的 body 结束标签（宿主注入 bridge 标签时会插进 `<script>` 内导致整页 JS 变文本）；面板恢复正常渲染与配置 | ✅ 已完成 |
 | 优化 | `1.0.0-beta.8` | 配置页键名后显示中文说明（可搜中文）；模型/供应商配置改为 AstrBot 已接入模型的下拉选择（未接入时回退输入） | ✅ 已完成 |
 | 优化 | `1.0.0-beta.9` | Web 面板整体美化；模型下拉默认项改为「未选择」（实际调用跟随 AstrBot 当前对话模型）；Embedding / Rerank 模型说明；未接入的模型类型也保留下拉框 | ✅ 已完成 |
-| 优化 | `1.0.0-beta.10` | 「迁移与备份」页签新增「立即备份」与「导入 JSON…」按钮（支持仅预演）；README 移除 lili_state 迁移章节（数据已迁移完成） | ✅ 当前 |
+| 优化 | `1.0.0-beta.10` | 「迁移与备份」页签新增「立即备份」与「导入 JSON…」按钮（支持仅预演）；README 移除 lili_state 迁移章节（数据已迁移完成） | ✅ 已完成 |
+| 合并 | `1.0.0-beta.11` | 合并 lili_state / humanoid_life / memory_companion / proactive_social 主要能力：角色域（人际规则/思考引导/衣装/认主纪念/昵称）、记忆域（归档恢复/审计/新工具/重排熔断/衰减）、主动域（observe/note 事件接入、dry_run、LLM 闸门、收尾提示、平台熔断、群读空气）、生活域（LLM 日程开关/经历注入）；配置 543 项，28 个未生效键标注预留 | ✅ 当前 |
 
 M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/companion export|import|bridge`、`/companion memory export`、AstrBot 插件页「拟人陪伴面板」可用）；M1–M4 全部完成。`1.0.0-beta.5` 按 `docs/DEFAULTS_REVIEW.md` 的推荐值统一设置全部 518 项默认值（`SCHEMA_DEFAULTS_FILLED = True`）。
 
@@ -51,7 +52,7 @@ M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/co
 - **改默认值**：编辑清单或 JSON，然后运行 `TZ=Asia/Shanghai python scripts/apply_defaults.py`（或 `--from-md docs/DEFAULTS_REVIEW.md`）即可统一重写 `_conf_schema.json` + `core/defaults.py`（`--dry-run` 可先预览）。清单由 `scripts/gen_defaults_review.py` 生成。
 - 历史阶段（M1–M4）：schema 默认值曾按约定留空、由 `INTERNAL_DEFAULTS` 兜底；布尔开关当时先在 schema 填 `true` 以便在 WebUI 关闭。现在两者已一致。
 
-完整 518 个配置项见 `_conf_schema.json`，分组为：A 基础与模型（20）、B 角色与人设（61）、C 生活与状态（95）、D 记忆与知识（179）、E 主动消息与群聊（130）、F 注入与编排（19）、G 桥接/面板/日志（14）。
+完整 543 个配置项见 `_conf_schema.json`，分组为：A 基础与模型（20）、B 角色与人设（61）、C 生活与状态（95）、D 记忆与知识（179）、E 主动消息与群聊（130）、F 注入与编排（19）、G 桥接/面板/日志（14），另有合并新增 25 项按域归入各分组（实际分组以 `core/defaults.py` 的 `GROUPS` 为准）。其中 28 个「声明但无运行时代码读取」的键已在 schema 描述里标注「（预留）/（未生效）」，清单见 [docs/CONFIG_UNWIRED.md](docs/CONFIG_UNWIRED.md)；`python scripts/check_config_keys.py` 可校验声明/默认值/接线三方一致。
 
 常用项：
 
@@ -126,6 +127,9 @@ M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/co
 | `/companion memory explain <id>` | 解释某条记忆的可见性与来源（管理员） |
 | `/companion memory core [list\|add <内容>\|del <ID>\|pin <ID>]` | 核心记忆管理（管理员） |
 | `/companion memory forget <id>` | 删除一条记忆（管理员） |
+| `/companion memory restore <id>` | 恢复已归档/被取代的记忆（管理员） |
+| `/companion memory archived [N]` | 查看已归档记忆（管理员） |
+| `/companion memory audit [N]` | 查看记忆审计日志（管理员） |
 | `/companion memory import-history [--dry-run]` | 导入宿主历史会话（管理员） |
 | `/companion memory decay [--dry-run]` / `backup` | 衰减与归档 / 备份记忆数据库（管理员） |
 | `/companion memory kg [list\|add <主语> <关系> <宾语>\|clear]` | 知识图谱（默认关；管理员） |
@@ -207,7 +211,7 @@ M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/co
 
 完整说明：[docs/M4_PANEL_BRIDGE.md](docs/M4_PANEL_BRIDGE.md)。
 
-- **Web 面板**：`metadata.yaml` 声明 `views: panel`（`target: plugin_page`），页面 `views/panel/index.html`（概览 / 记忆 / 主动消息 / 配置 / 迁移与备份 / 自检）；`PanelService.register(context)` 注册 11 条 `/astrbot_plugin_humanoid_companion/panel/...` API（含 `/panel/backup` 立即备份、`/panel/import` 导入导出包）；「迁移与备份」页签有「立即备份」与「导入 JSON…」按钮（可选「仅预演」）；配置页敏感键打码、保存做类型转换；`panel_enabled=false` 时页面只显示提示。
+- **Web 面板**：`metadata.yaml` 声明 `views: panel`（`target: plugin_page`），页面 `views/panel/index.html`（概览 / 记忆 / 主动消息 / 配置 / 迁移与备份 / 自检）；`PanelService.register(context)` 注册 13 条 `/astrbot_plugin_humanoid_companion/panel/...` API（含 `/panel/backup` 立即备份、`/panel/import` 导入导出包、`/panel/memory/restore`、`/panel/memory/audit`）；「迁移与备份」页签有「立即备份」与「导入 JSON…」按钮（可选「仅预演」）；配置页敏感键打码、保存做类型转换；`panel_enabled=false` 时页面只显示提示。
 - **桥接 API**（`bridge_enabled=true`）：`plugin.bridge.get_state/get_relation/get_schedule/get_memories/add_memory/proactive_pause/proactive_resume/on_event/dispatch/list_methods`；其他插件用 `context.get_registered_star("astrbot_plugin_humanoid_companion").star_cls` 或 `web.bridge.get_plugin(context)` 取实例；失败返回 `{ok: false, error}`，不抛异常。
 - **外部 HTTP API**（`external_api_enabled=false` 默认关）：`/health`、`/state`、`/relation`、`/schedule`、`/memories`、`/remember`、`/proactive/pause|resume`；`external_api_token` 走 `Authorization: Bearer`；`external_api_port>0` 才监听（默认 `127.0.0.1`）。
 - **导出/导入**：`/companion export [--redact]`（`data_dir/exports/export_<ts>.json`，`schema=humanoid_companion.export.v1`）、`/companion import <文件|JSON> [--dry-run]`（导入前自动备份到 `backups/pre_import_<ts>.db`；配置 → 核心记忆 → 未完成话题 → 记忆，指纹幂等，脱敏条目跳过）、`/companion memory export [--redact|--full]`。
@@ -221,11 +225,11 @@ M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/co
 TZ=Asia/Shanghai python -m pytest tests/ -q
 ```
 
-当前：`233 passed`（`tests/test_core.py`、`tests/test_roleplay.py`、`tests/test_memory.py`、`tests/test_proactive.py`、`tests/test_panel_bridge.py`、`tests/test_integration.py`）。测试覆盖配置空默认/校验、时钟、数据库、去重与文本工具；角色卡/关系/情绪/身体/日程/心理层/主人/群聊风格/输入状态/更新器；记忆受众/可见性/披露/守卫/分类/存储/写入/总结/检索/注入/核心/人物卡/维护/历史导入/服务/知识图谱；主动消息冲动/校验/分条/闸门/候选/群状态/投递/引擎/wake 钩子/命令；桥接 API/面板（含备份/导入按钮）/外部 HTTP API/导出导入/命令集成/初始化注册；注入构造器、插件钩子、命令组、lili_state 迁移、记忆钩子与命令。
+当前：`339 passed`（`tests/test_core.py`、`tests/test_roleplay.py`、`tests/test_memory.py`、`tests/test_proactive.py`、`tests/test_panel_bridge.py`、`tests/test_integration.py`、`tests/test_lili_ext.py`、`tests/test_life_ext.py`、`tests/test_memory_ext.py`、`tests/test_config_keys.py`）。测试覆盖配置默认/校验/键一致性、时钟、数据库、去重与文本工具；角色卡/关系/情绪/身体/日程/心理层/主人/群聊风格/输入状态/更新器/衣装/人际规则/思考引导；记忆受众/可见性/披露/守卫/分类/存储/写入/总结/检索/注入/核心/人物卡/维护/历史导入/服务/知识图谱/归档恢复/审计/新工具；主动消息冲动/校验/分条/闸门/候选/群状态/投递/引擎/wake 钩子/事件接入/dry_run/LLM 闸门/熔断/命令；桥接 API/面板（13 接口，含备份/导入/恢复/审计）/外部 HTTP API/导出导入/命令集成/初始化注册；注入构造器、插件钩子、命令组、lili_state 迁移、记忆钩子与命令。
 
 ## 已知限制（M4）
 
-- 面板页面为单文件原生 JS（无构建步骤），仅覆盖 11 个面板接口；外部 HTTP API 无 TLS/限流，默认只监听 `127.0.0.1`。
+- 面板页面为单文件原生 JS（无构建步骤），覆盖 13 个面板接口（备份/导入/恢复/审计）；外部 HTTP API 无 TLS/限流，默认只监听 `127.0.0.1`。
 - 导入仅恢复配置/记忆/核心记忆/未完成话题，不恢复关系数值、日程、账本等运行时状态。
 - 未做真机 24h 观察（当前环境无真实 QQ/LLM 凭据）；面板与桥接在本地测试与 AstrBot 配置对象上验证。
 - 主动消息 `wake` 模式依赖宿主 `wake_main_agent`（AstrBot 4.30.4 已实测）；低版本可改 `generate_mode="direct"`。
@@ -235,6 +239,9 @@ TZ=Asia/Shanghai python -m pytest tests/ -q
 - 记忆总结、画像更新、情绪 LLM 更新需要可用的 LLM provider；不可用时只走规则/模板路径。
 - 日程 LLM 生成（`schedule_llm_enabled=true`）与情绪 LLM 更新（`mood_use_llm_for_delta=true`）在无 provider 时自动退回规则。
 - 天气需要配置 `weather_api_key`，未配置时跳过天气。
+- 合并能力中，`docs/CONFIG_UNWIRED.md` 所列 28 个键为预留/未生效（如日程打断、多 bot 兄弟对话、核心整理定时任务等），仅做配置声明与说明，未实现运行时行为。
+- 主动消息 `llm_gate` 会额外调用一次 LLM 判定是否发送，费用与延迟随调用量增加；`dry_run` 不会写账本与状态。
+- `outfit` 衣装按场景/时段模板生成，未接入图片/换装资源。
 - 仅验证 `aiocqhttp`；其他平台未测试。
 
 ## 许可

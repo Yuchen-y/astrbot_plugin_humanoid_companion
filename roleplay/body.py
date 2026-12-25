@@ -149,8 +149,167 @@ class BodyManager:
             return "你坐得有点久，腰有点酸。"
         return ""
 
+    # ------------------------------------------------------------------ 睡眠（P1-7）
+    def _sleep_cfg(self) -> tuple[int, int, float, float, float]:
+        """(夜开始小时, 夜结束小时, 需要睡眠小时, 最长睡眠小时, 深睡比例)。"""
+        start = self.config.get_int("night_start_hour", 23)
+        end = self.config.get_int("night_end_hour", 6)
+        need = float(self.config.get_float("sleep_need_hours", 8.0) or 8.0)
+        max_h = float(self.config.get_float("max_sleep_hours", 0.0) or 0.0)
+        deep_ratio = float(self.config.get_float("night_deep_sleep_ratio", 0.5))
+        deep_ratio = max(0.0, min(1.0, deep_ratio))
+        return start, end, need, max_h, deep_ratio
+
+    def _last_completed_window(self, now: int) -> tuple[int, int] | None:
+        """最近一次已经结束的夜间睡眠窗口；找不到返回 None。"""
+        start_h, end_h, need, max_h, _ratio = self._sleep_cfg()
+        for back in (12 * 3600, 36 * 3600):
+            try:
+                win = self.clock.sleep_window(start_h, end_h, need, max_h, now=now - back)
+            except Exception:
+                continue
+            if not win:
+                continue
+            ws, we = int(win[0]), int(win[1])
+            if we <= now:
+                return ws, we
+        return None
+
+    def in_sleep_window(self, now: int | None = None) -> bool:
+        ts = int(now if now is not None else self.clock.ts())
+        start_h, end_h, need, max_h, _ratio = self._sleep_cfg()
+        try:
+            return bool(self.clock.in_sleep_window(start_h, end_h, need, max_h, now=ts))
+        except Exception:
+            return False
+
+    def sleep_info(self, role_id: str, now: int | None = None) -> dict[str, Any]:
+        """昨夜睡眠与睡眠债：按最近一次结束的睡眠窗口结算，写入 meta 累积。
+
+        - `last_sleep_hours`: 昨夜窗口时长（受 max_sleep_hours 上限约束）
+        - `deep_sleep_hours`: 深睡时长 = 窗口时长 × night_deep_sleep_ratio
+        - `effective_hours`: 恢复有效时长 = 窗口时长 × (0.5 + 深睡比例)
+        - `sleep_debt_hours`: 累积睡眠债（有效时长不足 sleep_need_hours 的部分）
+        """
+        ts = int(now if now is not None else self.clock.ts())
+        start_h, end_h, need, max_h, deep_ratio = self._sleep_cfg()
+        out: dict[str, Any] = {
+            "last_sleep_hours": 0.0,
+            "deep_sleep_hours": 0.0,
+            "effective_hours": 0.0,
+            "sleep_debt_hours": 0.0,
+            "window": f"{start_h:02d}:00-{end_h:02d}:00",
+            "in_sleep": self.in_sleep_window(ts),
+        }
+        win = self._last_completed_window(ts)
+        if win is None:
+            return out
+        ws, we = win
+        try:
+            out["window"] = (
+                f"{self.clock.from_ts(ws).strftime('%H:%M')}-{self.clock.from_ts(we).strftime('%H:%M')}"
+            )
+        except Exception:
+            pass
+        hours = max(0.0, (we - ws) / 3600.0)
+        if max_h and max_h > 0:
+            hours = min(hours, max_h)
+        deep = hours * deep_ratio
+        effective = hours * (0.5 + deep_ratio)
+        debt_key = f"sleep_debt:{role_id}"
+        checked_key = f"sleep_checked:{role_id}"
+        try:
+            debt = float(self.db.get_meta(debt_key) or 0.0)
+        except (TypeError, ValueError):
+            debt = 0.0
+        try:
+            checked = int(self.db.get_meta(checked_key) or 0)
+        except (TypeError, ValueError):
+            checked = 0
+        if we > checked:
+            # 只结算新结束的窗口；睡眠不足累加债务，睡够了偿还。
+            delta = need - effective
+            debt = max(0.0, min(48.0, debt + delta))
+            self.db.set_meta(debt_key, round(debt, 2))
+            self.db.set_meta(checked_key, we)
+        out.update(
+            {
+                "last_sleep_hours": round(hours, 2),
+                "deep_sleep_hours": round(deep, 2),
+                "effective_hours": round(effective, 2),
+                "sleep_debt_hours": round(debt, 2),
+            }
+        )
+        return out
+
+    def sleep_penalty(self, role_id: str, now: int | None = None) -> float:
+        """睡眠债带来的精力折扣（0~12）。"""
+        try:
+            info = self.sleep_info(role_id, now)
+        except Exception:
+            return 0.0
+        debt = float(info.get("sleep_debt_hours", 0.0) or 0.0)
+        if debt <= 0.5:
+            return 0.0
+        return min(12.0, round(debt * 3.0, 2))
+
+    def sleep_summary(self, role_id: str, now: int | None = None) -> str:
+        """一句睡眠说明（受 show_sleep_window 控制；关闭时返回 ""）。"""
+        if not self.config.get_bool("show_sleep_window", True):
+            return ""
+        if not self.config.get_bool("soma_enabled", True):
+            return ""
+        info = self.sleep_info(role_id, now)
+        hours = float(info.get("last_sleep_hours", 0.0) or 0.0)
+        deep = float(info.get("deep_sleep_hours", 0.0) or 0.0)
+        debt = float(info.get("sleep_debt_hours", 0.0) or 0.0)
+        window = str(info.get("window", "") or "")
+        if hours <= 0:
+            if info.get("in_sleep") and window:
+                return f"你现在正处于睡眠时间（{window}）。"
+            return ""
+        text = f"昨夜睡了 {hours:.1f} 小时（深睡约 {deep:.1f} 小时）"
+        if window:
+            text += f"，睡眠窗口 {window}"
+        if debt >= 0.5:
+            text += f"，这两天还欠着 {debt:.1f} 小时。"
+        else:
+            text += "。"
+        if info.get("in_sleep"):
+            text += "你现在应该在睡觉。"
+        return text
+
+    def _energy_adjust(self, role_id: str, ts: int) -> tuple[float, list[str]]:
+        """天气/睡眠对精力与描述的影响：返回（精力折扣, 追加描述行）。"""
+        penalty = 0.0
+        lines: list[str] = []
+        if self.weather is not None:
+            try:
+                eff = self.weather.effect(role_id, ts)
+            except Exception:
+                eff = {}
+            try:
+                penalty += float(eff.get("energy_penalty", 0.0) or 0.0)
+            except (TypeError, ValueError):
+                pass
+            wline = str(eff.get("line", "") or "")
+            advice = str(eff.get("advice", "") or "")
+            if wline:
+                lines.append(wline + advice)
+        sleep_p = self.sleep_penalty(role_id, ts)
+        if sleep_p > 0:
+            penalty += sleep_p
+            lines.append("这两天睡得不太够，精力有点提不起来。")
+        return penalty, lines
+
     # ------------------------------------------------------------------ 汇总
-    def describe(self, role_id: str, rel: Relation, now: int | None = None) -> str:
+    def describe(
+        self,
+        role_id: str,
+        rel: Relation,
+        now: int | None = None,
+        include_sleep: bool = True,
+    ) -> str:
         if not self.config.get_bool("soma_enabled", True):
             return ""
         ts = int(now if now is not None else self.clock.ts())
@@ -168,12 +327,24 @@ class BodyManager:
             w = self.weather.text(role_id)
             if w:
                 lines.append(f"天气：{w}")
+        sleep_line = self.sleep_summary(role_id, ts) if include_sleep else ""
+        if sleep_line:
+            lines.append(sleep_line)
+        _penalty, extra = self._energy_adjust(role_id, ts)
+        lines.extend(extra)
         return "\n".join(lines)
 
-    def energy_text(self, rel: Relation) -> str:
+    def energy_text(self, rel: Relation, role_id: str | None = None, now: int | None = None) -> str:
         if not self.config.get_bool("soma_enabled", True):
             return ""
-        lines = [f"精力：{energy_band(rel.energy)}。"]
+        ts = int(now if now is not None else self.clock.ts())
+        rid = role_id or getattr(rel, "role_id", None) or "default"
+        try:
+            penalty, _extra = self._energy_adjust(rid, ts)
+        except Exception:
+            penalty = 0.0
+        energy = clamp(float(getattr(rel, "energy", 50.0)) - penalty, 0, 100)
+        lines = [f"精力：{energy_band(energy)}。"]
         if self.config.get_bool("social_energy_enabled", True):
             lines.append(f"社交意愿：{social_band(rel.social_energy)}。")
         return "".join(lines)
@@ -181,9 +352,25 @@ class BodyManager:
     # ------------------------------------------------------------------ 推进
     def consume(self, rel: Relation, now: int | None = None) -> None:
         ts = int(now if now is not None else self.clock.ts())
-        rel.energy = clamp(rel.energy - self.config.get_float("energy_consumption_per_msg", 0.04), 0, 100)
+        rid = getattr(rel, "role_id", None) or "default"
+        energy_factor = 1.0
+        social_factor = 1.0
+        if self.weather is not None:
+            try:
+                eff = self.weather.effect(rid, ts)
+            except Exception:
+                eff = {}
+            try:
+                energy_factor = float(eff.get("energy_factor", 1.0) or 1.0)
+                social_factor = float(eff.get("social_factor", 1.0) or 1.0)
+            except (TypeError, ValueError):
+                energy_factor = 1.0
+                social_factor = 1.0
+        energy_delta = self.config.get_float("energy_consumption_per_msg", 0.04) * energy_factor
+        rel.energy = clamp(rel.energy - energy_delta, 0, 100)
         if self.config.get_bool("social_energy_enabled", True):
+            social_delta = self.config.get_float("social_energy_consumption_per_msg", 0.1) * social_factor
             rel.social_energy = clamp(
-                rel.social_energy - self.config.get_float("social_energy_consumption_per_msg", 0.1), 0, 100
+                rel.social_energy - social_delta, 0, 100
             )
         rel.updated_at = ts

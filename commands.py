@@ -37,9 +37,14 @@ HELP_TEXT = """【伴侣插件命令】
 /companion memory stats        记忆统计
 /companion memory core [add|del|pin]  核心记忆管理（管理员）
 /companion memory forget <id>  删除一条记忆（管理员）
+/companion memory restore <id> 恢复归档/被取代的记忆（管理员）
+/companion memory archived [N] 查看已归档记忆（管理员）
+/companion memory audit [N]    查看记忆审计日志（管理员）
 /companion memory import-history [--dry-run]  导入宿主历史会话（管理员）
 /companion memory decay [--dry-run]  记忆衰减与归档（管理员）
 /companion memory backup       备份记忆数据库（管理员）
+/companion memory backup verify|restore [路径]  校验/恢复记忆备份（管理员）
+/companion memory drain [N]    立即补做积压会话总结（管理员）
 /companion memory export [--redact|--full]  导出记忆包（管理员；默认脱敏）
 /companion memory kg [list|add <主语> <关系> <宾语>|clear]  知识图谱（默认关；管理员）
 /companion proactive [status|on|off|trigger|preview|budget|explain]  主动消息（管理员）
@@ -235,6 +240,8 @@ class CompanionCommands:
 
     # ------------------------------------------------------------------ why
     def cmd_why(self, event: Any) -> str:
+        if not self.config.get_bool("why_enabled", True):
+            return "诊断功能已关闭（why_enabled=false）。"
         umo = _umo(event)
         lines = ["【诊断】"]
         last = self.db.get_meta(f"last_injection:{umo}")
@@ -366,6 +373,8 @@ class CompanionCommands:
 
     # ------------------------------------------------------------------ self-check
     def cmd_self_check(self, event: Any) -> str:
+        if not self.config.get_bool("self_check_enabled", True):
+            return "自检功能已关闭（self_check_enabled=false）。"
         lines = ["【自检】"]
         issues = self.config.validate()
         lines.append("配置校验：" + ("通过" if not issues else f"{len(issues)} 项警告"))
@@ -668,6 +677,83 @@ class CompanionCommands:
             ok = memory.forget(role_id, int(args[0]))
             return f"已删除记忆 #{args[0]}。" if ok else f"未找到记忆 #{args[0]}。"
 
+        if sub in ("restore", "恢复"):
+            if not self._is_admin(event):
+                return "没有权限：memory restore 需要管理员。"
+            if not args or not args[0].isdigit():
+                return "用法：/companion memory restore <记忆ID>"
+            res = memory.restore(role_id, int(args[0]))
+            if res.get("ok") and res.get("reason") != "ALREADY_ACTIVE":
+                return f"已恢复记忆 #{args[0]}（原状态 {res.get('previous', '')}）。"
+            if res.get("ok"):
+                return f"记忆 #{args[0]} 已是活跃状态，无需恢复。"
+            reason = str(res.get("reason", ""))
+            reason_text = {
+                "NOT_FOUND": "未找到该记忆",
+                "ROLE_MISMATCH": "该记忆不属于当前角色",
+                "RESTORE_FAILED": "恢复失败",
+            }.get(reason, reason or "恢复失败")
+            return f"恢复记忆 #{args[0]} 失败：{reason_text}。"
+
+        if sub in ("archived", "归档"):
+            if not self._is_admin(event):
+                return "没有权限：memory archived 需要管理员。"
+            limit = 20
+            if args:
+                try:
+                    limit = max(1, min(100, int(args[0])))
+                except Exception:
+                    limit = 20
+            rows = memory.archived(role_id, limit=limit)
+            lines = [f"【已归档记忆】{len(rows)} 条"]
+            for r in rows:
+                if is_group:
+                    lines.append(f"#{r.get('id')} [{r.get('audience')}] 重要度 {float(r.get('importance') or 0):.2f}")
+                else:
+                    lines.append(
+                        f"#{r.get('id')} [{r.get('audience')}] 重要度 {float(r.get('importance') or 0):.2f}："
+                        f"{truncate(str(r.get('content') or ''), 100)}"
+                    )
+            if not rows:
+                lines.append("（暂无归档记忆）")
+            return "\n".join(lines)
+
+        if sub in ("audit", "审计"):
+            if not self._is_admin(event):
+                return "没有权限：memory audit 需要管理员。"
+            limit = 20
+            if args:
+                try:
+                    limit = max(1, min(100, int(args[0])))
+                except Exception:
+                    limit = 20
+            rows = memory.audit(limit=limit)
+            lines = [f"【记忆审计】{len(rows)} 条"]
+            for r in rows:
+                lines.append(
+                    f"{r.get('ts')} {r.get('actor')} {r.get('action')} {truncate(str(r.get('detail') or ''), 80)}"
+                )
+            if not rows:
+                lines.append("（暂无审计日志）")
+            return "\n".join(lines)
+
+        if sub in ("drain", "补总结"):
+            if not self._is_admin(event):
+                return "没有权限：memory drain 需要管理员。"
+            limit = 5
+            if args:
+                try:
+                    limit = max(1, min(20, int(args[0])))
+                except Exception:
+                    limit = 5
+            res = await memory.drain(role_id, limit_sessions=limit)
+            if not res.get("ok", True):
+                return f"补总结未执行：{res.get('reason', '')}".strip()
+            return (
+                f"补总结完成：会话 {res.get('sessions', 0)} 个，已总结 {res.get('summarized', 0)} 个，"
+                f"跳过 {res.get('skipped', 0)} 个"
+            )
+
         if sub in ("import-history", "import", "导入历史"):
             if not self._is_admin(event):
                 return "没有权限：memory import-history 需要管理员。"
@@ -695,6 +781,23 @@ class CompanionCommands:
         if sub in ("backup", "备份"):
             if not self._is_admin(event):
                 return "没有权限：memory backup 需要管理员。"
+            action = (args[0].lower() if args else "")
+            if action in ("verify", "校验"):
+                path = args[1].strip() if len(args) > 1 else ""
+                res = memory.verify_backup(path)
+                if res.get("ok"):
+                    tables = "、".join(res.get("tables") or []) or "无"
+                    return f"备份校验通过：{res.get('path', '')}（integrity {res.get('integrity', 'ok')}；表 {tables}）"
+                return (
+                    f"备份校验失败：{res.get('path', path) or '（未找到备份）'}；"
+                    f"原因：{res.get('detail') or res.get('reason') or '未知'}"
+                )
+            if action in ("restore", "恢复"):
+                path = args[1].strip() if len(args) > 1 else ""
+                res = memory.restore_backup(path)
+                if res.get("ok"):
+                    return f"已从备份恢复记忆数据库：{res.get('path', '')}"
+                return f"恢复失败：{res.get('detail') or res.get('reason') or '未知'}"
             res = memory.maintenance.backup(force=True)
             path = res.get("path") if isinstance(res, dict) else None
             if not path:
@@ -754,7 +857,7 @@ class CompanionCommands:
             return f"已导出记忆包：{path}（{'脱敏' if redact else '含正文'}）"
 
         return (
-            "用法：/companion memory <stats|search|list|explain|core|forget|import-history|decay|backup|export|why>\n"
+            "用法：/companion memory <stats|search|list|explain|core|forget|restore|archived|audit|import-history|decay|backup|drain|export|why>\n"
             "示例：/companion memory search 生日；/companion memory list 20"
         )
 
@@ -780,7 +883,7 @@ class CompanionCommands:
                 return "没有权限：proactive preview 需要管理员。"
             res = await eng.try_once(
                 umo, user_id=uid, role_id=self.config.role_for(uid), is_group=is_group,
-                force=True, manual=True,
+                force=True, manual=True, dry_run=True,
             )
             if res.get("ok"):
                 return f"【主动消息预览】\n{res.get('text') or res.get('detail') or ''}"
@@ -800,15 +903,19 @@ class CompanionCommands:
             return f"触发失败：{explain_detail(str(res.get('code') or ''), str(res.get('detail') or ''))}"
         if sub in ("budget", "额度"):
             try:
-                row = self.db.get_budget(umo)
+                bs = eng.budget_summary(umo)
             except Exception:
-                row = None
-            if row is None:
-                return "【主动消息额度】尚无发送记录。"
+                bs = {}
+            if not bs:
+                return "【主动消息额度】无法读取。"
+            hour_cap = bs.get("hourly_cap")
+            day_cap = bs.get("daily_cap")
+            rem_h = bs.get("remaining_hourly")
+            rem_d = bs.get("remaining_daily")
             return (
                 f"【主动消息额度】{umo}\n"
-                f"小时键 {row['hour_key']}：已发 {row['count']}\n"
-                f"日键 {row['day_key']}：上限 {self.config.get_int('daily_sends_cap', 30)}；小时上限 {self.config.get_int('hourly_sends_cap', 16)}"
+                f"近 1 小时已发 {bs.get('hourly', 0)} / 上限 {hour_cap if hour_cap is not None else '不限'}（剩余 {rem_h if rem_h is not None else '不限'}）\n"
+                f"今日已发 {bs.get('daily', 0)} / 上限 {day_cap if day_cap is not None else '不限'}（剩余 {rem_d if rem_d is not None else '不限'}）"
             )
         return "用法：/companion proactive [status|on|off|trigger|preview|budget]"
 

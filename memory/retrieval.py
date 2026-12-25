@@ -13,6 +13,8 @@ from typing import Any, Iterable
 from ..core.textutil import normalize, similarity
 from .audience import (
     RecallContext,
+    R_EXPLICIT_DISCLOSURE,
+    acl_rule_decision,
     cfg_flag,
     cfg_float,
     cfg_int,
@@ -58,6 +60,8 @@ class RecallResult:
     candidates: int = 0
     gate: str = "ok"
     elapsed_ms: int = 0
+    fuzzy_query: str = ""
+    latency_budget_exceeded: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -68,6 +72,8 @@ class RecallResult:
             "candidates": self.candidates,
             "gate": self.gate,
             "elapsed_ms": self.elapsed_ms,
+            "fuzzy_query": self.fuzzy_query,
+            "latency_budget_exceeded": self.latency_budget_exceeded,
         }
 
 
@@ -132,10 +138,16 @@ class Retriever:
         now: int | None = None,
         members: Iterable[str] | None = None,
         record: bool = True,
+        include_archived: bool = True,
     ) -> RecallResult:
         import time as _time
 
         started = _time.monotonic()
+        budget_ms = max(0, self._int("retrieval_recall_latency_budget_ms", 0))
+
+        def _over_budget() -> bool:
+            return budget_ms > 0 and (_time.monotonic() - started) * 1000.0 >= budget_ms
+
         t = int(now if now is not None else self.now())
         res = RecallResult(query=str(query or ""), mode=self._mode())
         if not self._flag("retrieval_enabled", True) or not self._flag("memory_enabled", True):
@@ -155,17 +167,33 @@ class Retriever:
                 member_set = self.store.group_member_ids(role_id, ctx.group_id)
             except Exception:
                 member_set = set()
+        # ACL 规则（默认开启；无规则时全部放行）
+        acl_rules: list[Any] = []
+        if self._flag("enable_acl_rules", True):
+            try:
+                acl_rules = list(self.store.list_acl_rules(role_id) or [])
+            except Exception:
+                acl_rules = []
+        inc_arch = bool(include_archived)
         # 1) 关键词候选
-        kw = self._keyword_candidates(role_id, query)
-        res.candidates = len(kw)
-        if not kw:
-            res.elapsed_ms = int((_time.monotonic() - started) * 1000)
-            return res
+        kw = self._keyword_candidates(role_id, query, include_archived=inc_arch)
+        fuzzy_query = ""
+        if not kw and self._flag("retrieval_fuzzy_correction_enabled", True):
+            # 关键词零命中时尝试模糊纠错（漏字/近形），再检索一次
+            try:
+                corrected = self._fuzzy_correct(role_id, query)
+            except Exception:
+                corrected = ""
+            if corrected and corrected != query:
+                kw = self._keyword_candidates(role_id, corrected, include_archived=inc_arch)
+                if kw:
+                    fuzzy_query = corrected
+        res.fuzzy_query = fuzzy_query
 
         # 2) 向量候选（可选）
         emb_scores: dict[int, float] = {}
         emb_used = False
-        if self._mode() == MODE_AUTO and self._flag("retrieval_embedding_enabled", True):
+        if self._mode() == MODE_AUTO and self._flag("retrieval_embedding_enabled", True) and not _over_budget():
             try:
                 emb_scores = await self._embedding_scores(role_id, query, [mid for mid, _s in kw])
                 emb_used = bool(emb_scores)
@@ -177,13 +205,34 @@ class Retriever:
         # 3) 打分 + 可见性门控
         emb_weight = max(0.0, min(1.0, self._float("retrieval_embedding_weight", 0.55)))
         kw_map = {int(mid): float(s) for mid, s in kw}
+        emb_only: set[int] = set()
+        if emb_used:
+            # 向量独立召回：高分向量命中的记忆不受关键词候选限制
+            top_n = max(1, self._int("retrieval_embedding_top_k", 32))
+            for mid, _e in sorted(emb_scores.items(), key=lambda kv: kv[1], reverse=True)[:top_n]:
+                if int(mid) not in kw_map:
+                    emb_only.add(int(mid))
+                    kw_map[int(mid)] = 0.0
+        res.candidates = len(kw_map)
+        if not kw_map:
+            res.elapsed_ms = int((_time.monotonic() - started) * 1000)
+            return res
         max_kw = max(kw_map.values()) if kw_map else 1.0
+        archived_factor = max(0.0, self._float("retrieval_archived_score_factor", 0.35))
+        scope_scale = max(0.0, self._float("retrieval_scope_bonus_scale", 0.2))
+        scope_bonus = min(0.2, 0.05 * (scope_scale / 0.2)) if scope_scale > 0 else 0.0
         scored: list[RecallHit] = []
         for mid, raw in kw_map.items():
             mem = self.store.get_memory(mid)
             if mem is None:
                 continue
-            allowed, reason = decide_visibility(mem, ctx, self.config, member_set)
+            allowed, reason = decide_visibility(
+                mem, ctx, self.config, member_set, allow_archived=inc_arch and mem.status == "archived"
+            )
+            if allowed and acl_rules:
+                acl_ok, acl_why = acl_rule_decision(mem, ctx, acl_rules)
+                if not acl_ok:
+                    allowed, reason = False, acl_why
             if not allowed:
                 res.rejected.append({"memory_id": mid, "reason": reason, "audience": mem.audience, "sensitivity": mem.sensitivity})
                 continue
@@ -197,9 +246,18 @@ class Retriever:
             imp = max(0.0, min(1.0, float(mem.importance)))
             extra = _extra_signal(mem, ctx)
             score = 0.45 * rel + 0.20 * fresh + 0.20 * imp + 0.15 * extra
-            # 同会话加成
-            if mem.origin_umo == ctx.umo and ctx.umo:
-                score += 0.05 * self._float("retrieval_scope_bonus_scale", 0.2) / 0.2 if False else 0.0
+            same_scope = bool(mem.origin_umo == ctx.umo and ctx.umo)
+            # 作用域加成分级：同会话 > 同主体在场（群聊中主体在当前会话） > 跨会话
+            scope_val = 0.0
+            if scope_bonus > 0:
+                if same_scope:
+                    scope_val = scope_bonus
+                elif ctx.channel == "group":
+                    subj = str(mem.subject_user_id or mem.user_id or "")
+                    if subj and subj in {str(u) for u in (ctx.present_user_ids or ())}:
+                        scope_val = scope_bonus * 0.5
+            if scope_val > 0:
+                score += scope_val
             breakdown = {
                 "relevance": rel,
                 "freshness": fresh,
@@ -207,7 +265,17 @@ class Retriever:
                 "extra": extra,
                 "embedding": e,
             }
-            scored.append(RecallHit(memory=mem, score=score, breakdown=breakdown, reason="keyword" if not emb_used else "hybrid"))
+            if scope_val > 0:
+                breakdown["scope"] = scope_val
+            if mem.status == "archived":
+                score *= archived_factor
+                breakdown["archived"] = archived_factor
+            why = "vector" if mid in emb_only else ("keyword" if not emb_used else "hybrid")
+            if fuzzy_query:
+                why += "+fuzzy"
+            if reason == R_EXPLICIT_DISCLOSURE:
+                why += "+" + R_EXPLICIT_DISCLOSURE
+            scored.append(RecallHit(memory=mem, score=score, breakdown=breakdown, reason=why))
 
         if not scored:
             res.elapsed_ms = int((_time.monotonic() - started) * 1000)
@@ -216,10 +284,16 @@ class Retriever:
         # 4) 重排（可选）
         scored.sort(key=lambda h: h.score, reverse=True)
         if self._flag("retrieval_rerank_enabled", True) and len(scored) > 1:
-            try:
-                scored = await self._rerank(query, scored)
-            except Exception:
+            if _over_budget():
+                res.latency_budget_exceeded = True
+            elif self._rerank_circuit_open(t):
                 pass
+            else:
+                try:
+                    scored = await self._rerank(query, scored)
+                    self._rerank_reset()
+                except Exception:
+                    self._rerank_record_failure(t)
 
         # 5) MMR + 去重
         selected = self._mmr(scored, k)
@@ -231,7 +305,10 @@ class Retriever:
                 except Exception:
                     pass
         res.hits = selected
-        res.elapsed_ms = int((_time.monotonic() - started) * 1000)
+        elapsed_raw_ms = (_time.monotonic() - started) * 1000.0
+        res.elapsed_ms = int(elapsed_raw_ms)
+        if budget_ms > 0 and elapsed_raw_ms >= budget_ms:
+            res.latency_budget_exceeded = True
         return res
 
     # ------------------------------------------------------------------ 内部
@@ -241,12 +318,59 @@ class Retriever:
             return MODE_KEYWORD
         return MODE_AUTO
 
-    def _keyword_candidates(self, role_id: str, query: str) -> list[tuple[int, float]]:
+    def _keyword_candidates(self, role_id: str, query: str, *, include_archived: bool = True) -> list[tuple[int, float]]:
         limit = max(10, self._int("retrieval_keyword_fallback_min_fts_candidates", 80))
         try:
-            return self.store.search_keyword(role_id, query, limit=limit)
+            return self.store.search_keyword(role_id, query, limit=limit, include_archived=include_archived)
         except Exception:
             return []
+
+    def _fuzzy_correct(self, role_id: str, query: str) -> str:
+        """关键词零命中时的模糊纠错：用近期记忆里的二元词组纠正查询中的错字/近形词。
+
+        FTS 按二元组 OR 检索，零命中意味着查询的每个二元组都不在任何记忆里；
+        此时取与查询二元组共享字符最多的记忆二元组（如“草霉”→“草莓”）重查。
+        """
+        q = str(query or "").strip()
+        if len(q) < 2:
+            return ""
+        limit = max(10, self._int("retrieval_keyword_fallback_min_fts_candidates", 80))
+        try:
+            rows = self.db._query(
+                "SELECT content FROM memories WHERE role_id=? AND status IN ('active','archived') ORDER BY id DESC LIMIT ?",
+                (role_id, limit),
+            )
+        except Exception:
+            return ""
+        vocab: set[str] = set()
+        for r in rows:
+            content = str(r["content"] or "").strip()
+            if not content:
+                continue
+            for i in range(len(content) - 1):
+                vocab.add(content[i : i + 2])
+        if not vocab:
+            return ""
+        qgrams = {q[i : i + 2] for i in range(len(q) - 1)}
+        best = ""
+        best_score = 0.0
+        for gram in qgrams:
+            for cand in vocab:
+                if cand == gram:
+                    continue
+                # 同位置字符命中权重高（“草霉”→“草莓”优于“欢草”）
+                score = 0.0
+                for i in range(min(len(gram), len(cand))):
+                    if gram[i] == cand[i]:
+                        score += 1.0
+                    elif gram[i] in cand:
+                        score += 0.15
+                if score <= 0:
+                    continue
+                if score > best_score or (score == best_score and len(cand) and cand < best):
+                    best_score = score
+                    best = cand
+        return best
 
     async def _embedding_scores(self, role_id: str, query: str, candidate_ids: list[int]) -> dict[int, float]:
         provider = self._embedding_provider()
@@ -262,7 +386,22 @@ class Retriever:
             existing = {}
         out: dict[int, float] = {}
         threshold = self._float("retrieval_embedding_score_threshold", 0.3)
+
+        def _score(vec: list[float]) -> float | None:
+            sim = _cosine(qvec, vec)
+            if sim >= threshold:
+                return max(0.0, min(1.0, (sim - threshold) / max(1e-6, 1.0 - threshold)))
+            return None
+
+        # 1) 已缓存向量：独立召回（不依赖关键词候选）
+        for mid, vec in existing.items():
+            sc = _score(vec)
+            if sc is not None:
+                out[int(mid)] = max(out.get(int(mid), 0.0), sc)
+        # 2) 关键词候选里还没向量的：补算并缓存
         for mid in candidate_ids:
+            if int(mid) in existing:
+                continue
             vec = existing.get(int(mid))
             if vec is None:
                 mem = self.store.get_memory(int(mid))
@@ -279,10 +418,45 @@ class Retriever:
                         pass
             if not vec:
                 continue
-            sim = _cosine(qvec, vec)
-            if sim >= threshold:
-                out[int(mid)] = max(0.0, min(1.0, (sim - threshold) / max(1e-6, 1.0 - threshold)))
+            sc = _score(vec)
+            if sc is not None:
+                out[int(mid)] = max(out.get(int(mid), 0.0), sc)
         return out
+
+    # ------------------------------------------------------------------ 重排熔断
+    def _rerank_circuit_open(self, now: int) -> bool:
+        threshold = max(0, self._int("retrieval_rerank_circuit_threshold", 3))
+        if threshold <= 0:
+            return False
+        try:
+            meta = self.db.get_meta("memory.rerank_circuit", {}) or {}
+        except Exception:
+            return False
+        if not isinstance(meta, dict):
+            return False
+        fails = int(meta.get("fails", 0) or 0)
+        if fails < threshold:
+            return False
+        cooldown = max(1, self._int("retrieval_rerank_circuit_cooldown_seconds", 300))
+        opened = int(meta.get("opened_at", 0) or 0)
+        return (int(now) - opened) < cooldown
+
+    def _rerank_record_failure(self, now: int) -> None:
+        try:
+            meta = self.db.get_meta("memory.rerank_circuit", {}) or {}
+            if not isinstance(meta, dict):
+                meta = {}
+            meta["fails"] = int(meta.get("fails", 0) or 0) + 1
+            meta["opened_at"] = int(now)
+            self.db.set_meta("memory.rerank_circuit", meta)
+        except Exception:
+            pass
+
+    def _rerank_reset(self) -> None:
+        try:
+            self.db.delete_meta("memory.rerank_circuit")
+        except Exception:
+            pass
 
     def _embedding_provider(self) -> Any:
         if self.context is None:
@@ -440,6 +614,28 @@ def _cosine(a: list[float], b: list[float]) -> float:
     if na <= 0 or nb <= 0:
         return 0.0
     return dot / math.sqrt(na * nb)
+
+
+def _longest_common_substring(a: str, b: str) -> str:
+    """最长公共连续子串（用于模糊纠错）；输入截断到 80 字符保证 O(n*m) 可控。"""
+    a = str(a or "")[:80]
+    b = str(b or "")[:80]
+    if not a or not b:
+        return ""
+    best_len = 0
+    best_end = 0
+    prev = [0] * (len(b) + 1)
+    for i in range(1, len(a) + 1):
+        cur = [0] * (len(b) + 1)
+        ai = a[i - 1]
+        for j in range(1, len(b) + 1):
+            if ai == b[j - 1]:
+                cur[j] = prev[j - 1] + 1
+                if cur[j] > best_len:
+                    best_len = cur[j]
+                    best_end = i
+        prev = cur
+    return a[best_end - best_len : best_end] if best_len else ""
 
 
 def _extra_signal(mem: Memory, ctx: RecallContext) -> float:

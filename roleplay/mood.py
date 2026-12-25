@@ -46,9 +46,11 @@ class MoodManager:
         self.provider = provider
 
     # ------------------------------------------------------------------ 规则层
-    def rule_delta(self, user_text: str, bot_text: str = "") -> tuple[float, str]:
+    def rule_delta(self, user_text: str, bot_text: str = "", *, is_group: bool = False) -> tuple[float, str]:
         """根据关键词估计本轮情绪变化（在 state 规则更新之外，只做情绪基调）。"""
         if not self.config.get_bool("mood_enabled", True):
+            return 0.0, ""
+        if is_group and not self.config.get_bool("mood_enabled_in_group", False):
             return 0.0, ""
         text = (user_text or "").strip()
         if not text:
@@ -75,13 +77,22 @@ class MoodManager:
             delta += 0.5 * sensitivity
         return round(clamp(delta, -10.0, 10.0), 2), reason
 
-    def apply_rule(self, rel: Relation, user_text: str, bot_text: str = "", now: int | None = None) -> float:
-        delta, reason = self.rule_delta(user_text, bot_text)
+    def apply_rule(
+        self,
+        rel: Relation,
+        user_text: str,
+        bot_text: str = "",
+        now: int | None = None,
+        *,
+        is_group: bool = False,
+    ) -> float:
+        delta, reason = self.rule_delta(user_text, bot_text, is_group=is_group)
         if not delta:
             return 0.0
         ts = int(now if now is not None else self.clock.ts())
         rel.mood = clamp(rel.mood + delta, -100.0, 100.0)
-        self.db.add_mood_log(rel.role_id, rel.user_id, delta, reason, ts)
+        if self.config.get_bool("mood_log_enabled", True):
+            self.db.add_mood_log(rel.role_id, rel.user_id, delta, reason, ts)
         return delta
 
     # ------------------------------------------------------------------ LLM 批量
@@ -122,6 +133,11 @@ class MoodManager:
         max_chars = self.config.get_int("mood_llm_message_chars", 300)
         if max_chars > 0 and len(text) > max_chars * 4:
             text = text[-(max_chars * 4):]
+        batch_max = self.config.get_int("mood_llm_batch_max", 10)
+        if batch_max > 0:
+            lines = text.splitlines()
+            if len(lines) > batch_max:
+                text = "\n".join(lines[-batch_max:])
         prompt = MOOD_PROMPT.format(
             mood_tag=mood_tag(rel.mood),
             stage=rel.relation_stage,
@@ -147,6 +163,8 @@ class MoodManager:
         d_mood = clamp(raw_mood * sensitivity, -10.0, 10.0)
         cap = self.config.get_float("mood_affection_delta_cap", 2.0) or 2.0
         d_aff = clamp(raw_aff, -cap, cap)
+        if not self.config.get_bool("enable_affection", True):
+            d_aff = 0.0
         if is_group:
             d_mood *= 0.5
             d_aff *= 0.5
@@ -154,7 +172,8 @@ class MoodManager:
         ts = self.clock.ts()
         if d_mood:
             rel.mood = clamp(rel.mood + d_mood, -100.0, 100.0)
-            self.db.add_mood_log(rel.role_id, rel.user_id, d_mood, reason or "llm", ts)
+            if self.config.get_bool("mood_log_enabled", True):
+                self.db.add_mood_log(rel.role_id, rel.user_id, d_mood, reason or "llm", ts)
         if d_aff:
             rel.affinity = clamp(rel.affinity + d_aff, 0.0, 100.0)
         return {"mood_delta": d_mood, "affinity_delta": d_aff, "reason": reason}
@@ -179,12 +198,28 @@ class MoodManager:
         return round(delta, 3)
 
     def tag(self, rel: Relation) -> str:
+        if not self.config.get_bool("mood_tag_enabled", True):
+            return ""
         return mood_tag(rel.mood)
+
+    def tone_style(self, rel: Relation) -> str:
+        """先把心情翻译成语气倾向，给角色一个可执行的说话基调。"""
+        if rel.mood >= 60:
+            return "你会更主动一些，愿意多聊几句，语气热络。"
+        if rel.mood >= 20:
+            return "语气自然放松，愿意接话。"
+        if rel.mood > -20:
+            return "语气平和，正常聊。"
+        if rel.mood > -60:
+            return "回复会偏简短，带点敷衍。"
+        return "不太想理人，能少说就少说。"
 
     def describe(self, rel: Relation) -> str:
         if not self.config.get_bool("mood_enabled", True):
             return ""
-        tag = mood_tag(rel.mood)
+        tag = self.tag(rel)
+        if not tag:
+            return ""
         extra = ""
         if rel.aggression >= 70:
             extra = "，而且有点烦躁"
@@ -192,4 +227,8 @@ class MoodManager:
             extra = "，带着点小脾气"
         if rel.mood > 20:
             extra = "，情绪很积极"
-        return f"你现在的心情：{tag}{extra}。"
+        tone = self.tone_style(rel)
+        lines = [f"你现在的心情：{tag}{extra}。"]
+        if tone:
+            lines.append(tone)
+        return "\n".join(lines)
