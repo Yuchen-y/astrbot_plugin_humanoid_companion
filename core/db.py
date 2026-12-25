@@ -31,7 +31,7 @@ from .models import (
 
 logger = logging.getLogger("astrbot_plugin_humanoid_companion")
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -114,7 +114,22 @@ CREATE TABLE IF NOT EXISTS memories (
     status TEXT DEFAULT 'active',
     fingerprint TEXT UNIQUE,
     supersedes_id INTEGER DEFAULT 0,
-    meta_json TEXT DEFAULT '{}'
+    meta_json TEXT DEFAULT '{}',
+    origin_umo TEXT DEFAULT '',
+    origin_channel TEXT DEFAULT '',
+    origin_peer_id TEXT DEFAULT '',
+    origin_platform TEXT DEFAULT '',
+    audience TEXT DEFAULT 'group',
+    subject_user_id TEXT DEFAULT '',
+    sensitivity TEXT DEFAULT 'normal',
+    cross_scene_safe INTEGER DEFAULT 0,
+    canonical_key TEXT DEFAULT '',
+    merged_count INTEGER DEFAULT 0,
+    evidence_event_ids TEXT DEFAULT '[]',
+    last_seen_at INTEGER DEFAULT 0,
+    archived_at INTEGER DEFAULT 0,
+    valid_from INTEGER DEFAULT 0,
+    valid_to INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS memory_assertions (
@@ -125,7 +140,11 @@ CREATE TABLE IF NOT EXISTS memory_assertions (
     confidence REAL DEFAULT 0.5,
     evidence TEXT DEFAULT '',
     status TEXT DEFAULT 'active',
-    updated_at INTEGER DEFAULT 0
+    updated_at INTEGER DEFAULT 0,
+    kind TEXT DEFAULT 'fact',
+    sensitivity TEXT DEFAULT 'normal',
+    last_seen_at INTEGER DEFAULT 0,
+    meta_json TEXT DEFAULT '{}'
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -136,7 +155,15 @@ CREATE TABLE IF NOT EXISTS events (
     kind TEXT DEFAULT '',
     text TEXT DEFAULT '',
     ts INTEGER DEFAULT 0,
-    meta_json TEXT DEFAULT '{}'
+    meta_json TEXT DEFAULT '{}',
+    channel TEXT DEFAULT '',
+    peer_id TEXT DEFAULT '',
+    msg_id TEXT DEFAULT '',
+    sender_name TEXT DEFAULT '',
+    is_bot INTEGER DEFAULT 0,
+    summarized_at INTEGER DEFAULT 0,
+    summary_id INTEGER DEFAULT 0,
+    imported INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS summaries (
@@ -149,7 +176,12 @@ CREATE TABLE IF NOT EXISTS summaries (
     assertions_json TEXT DEFAULT '[]',
     tokens INTEGER DEFAULT 0,
     model TEXT DEFAULT '',
-    created_at INTEGER DEFAULT 0
+    created_at INTEGER DEFAULT 0,
+    umo TEXT DEFAULT '',
+    channel TEXT DEFAULT '',
+    peer_id TEXT DEFAULT '',
+    event_count INTEGER DEFAULT 0,
+    self_experience TEXT DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS core_memory_blocks (
@@ -160,7 +192,10 @@ CREATE TABLE IF NOT EXISTS core_memory_blocks (
     content TEXT DEFAULT '',
     salience REAL DEFAULT 0.5,
     updated_at INTEGER DEFAULT 0,
-    pinned INTEGER DEFAULT 0
+    pinned INTEGER DEFAULT 0,
+    sensitivity TEXT DEFAULT 'normal',
+    meta_json TEXT DEFAULT '{}',
+    created_at INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS persona_cards (
@@ -170,6 +205,9 @@ CREATE TABLE IF NOT EXISTS persona_cards (
     traits_json TEXT DEFAULT '[]',
     weight REAL DEFAULT 1,
     updated_at INTEGER DEFAULT 0,
+    sensitivity TEXT DEFAULT 'normal',
+    meta_json TEXT DEFAULT '{}',
+    created_at INTEGER DEFAULT 0,
     PRIMARY KEY (role_id, user_id)
 );
 
@@ -180,6 +218,8 @@ CREATE TABLE IF NOT EXISTS portrait (
     confidence REAL DEFAULT 0,
     evidence_count INTEGER DEFAULT 0,
     updated_at INTEGER DEFAULT 0,
+    sensitivity TEXT DEFAULT 'normal',
+    meta_json TEXT DEFAULT '{}',
     PRIMARY KEY (role_id, user_id)
 );
 
@@ -193,7 +233,14 @@ CREATE TABLE IF NOT EXISTS open_loops (
     status TEXT DEFAULT 'open',
     source_event_id INTEGER DEFAULT 0,
     created_at INTEGER DEFAULT 0,
-    resolved_at INTEGER DEFAULT 0
+    resolved_at INTEGER DEFAULT 0,
+    audience TEXT DEFAULT 'group',
+    subject_user_id TEXT DEFAULT '',
+    sensitivity TEXT DEFAULT 'normal',
+    cross_scene_safe INTEGER DEFAULT 0,
+    origin_umo TEXT DEFAULT '',
+    origin_channel TEXT DEFAULT '',
+    origin_peer_id TEXT DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS mood_log (
@@ -325,7 +372,90 @@ CREATE TABLE IF NOT EXISTS injection_log (
     ts INTEGER DEFAULT 0,
     blocks_json TEXT DEFAULT '[]',
     tokens INTEGER DEFAULT 0,
-    mode TEXT DEFAULT ''
+    mode TEXT DEFAULT '',
+    role_id TEXT DEFAULT '',
+    channel TEXT DEFAULT '',
+    memory_ids_json TEXT DEFAULT '[]',
+    rejected_json TEXT DEFAULT '[]',
+    scope_summary TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS memory_sessions (
+    memory_id INTEGER NOT NULL,
+    role_id TEXT DEFAULT '',
+    umo TEXT NOT NULL,
+    channel TEXT DEFAULT '',
+    peer_id TEXT DEFAULT '',
+    via TEXT DEFAULT 'said',
+    seen_count INTEGER DEFAULT 1,
+    first_seen_at INTEGER DEFAULT 0,
+    last_seen_at INTEGER DEFAULT 0,
+    PRIMARY KEY (memory_id, umo)
+);
+
+CREATE TABLE IF NOT EXISTS memory_embeddings (
+    memory_id INTEGER PRIMARY KEY,
+    role_id TEXT DEFAULT '',
+    model TEXT DEFAULT '',
+    dim INTEGER DEFAULT 0,
+    vector TEXT DEFAULT '[]',
+    updated_at INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS memory_people (
+    role_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    nickname TEXT DEFAULT '',
+    platform TEXT DEFAULT '',
+    summary TEXT DEFAULT '',
+    facts_json TEXT DEFAULT '[]',
+    sensitivity TEXT DEFAULT 'normal',
+    confidence REAL DEFAULT 0.0,
+    evidence_count INTEGER DEFAULT 0,
+    updated_at INTEGER DEFAULT 0,
+    PRIMARY KEY (role_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS memory_groups (
+    role_id TEXT NOT NULL,
+    group_id TEXT NOT NULL,
+    members_json TEXT DEFAULT '{}',
+    updated_at INTEGER DEFAULT 0,
+    PRIMARY KEY (role_id, group_id)
+);
+
+CREATE TABLE IF NOT EXISTS memory_acl_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    role_id TEXT DEFAULT '',
+    when_channel TEXT DEFAULT '',
+    when_umo TEXT DEFAULT '',
+    target_audience TEXT DEFAULT '',
+    effect TEXT DEFAULT 'allow',
+    priority INTEGER DEFAULT 0,
+    created_at INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_nodes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    role_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    kind TEXT DEFAULT 'entity',
+    weight REAL DEFAULT 1.0,
+    created_at INTEGER DEFAULT 0,
+    updated_at INTEGER DEFAULT 0,
+    UNIQUE(role_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_edges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    role_id TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    relation TEXT NOT NULL,
+    object TEXT NOT NULL,
+    weight REAL DEFAULT 1.0,
+    created_at INTEGER DEFAULT 0,
+    updated_at INTEGER DEFAULT 0,
+    UNIQUE(role_id, subject, relation, object)
 );
 
 CREATE TABLE IF NOT EXISTS audit_log (
@@ -342,11 +472,18 @@ CREATE INDEX IF NOT EXISTS idx_mood_log_lookup ON mood_log (role_id, user_id, ts
 CREATE INDEX IF NOT EXISTS idx_schedule_lookup ON schedule_slots (role_id, start_ts, end_ts);
 CREATE INDEX IF NOT EXISTS idx_memories_lookup ON memories (role_id, user_id, status);
 CREATE INDEX IF NOT EXISTS idx_injection_ts ON injection_log (ts);
+CREATE INDEX IF NOT EXISTS idx_memories_audience ON memories (role_id, audience, status);
+CREATE INDEX IF NOT EXISTS idx_memories_canonical ON memories (role_id, canonical_key);
+CREATE INDEX IF NOT EXISTS idx_memory_sessions_umo ON memory_sessions (umo, memory_id);
+CREATE INDEX IF NOT EXISTS idx_events_scope ON events (scope, ts);
 """
 
 _FTS_SQL = """
 CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
     content, content='memories', content_rowid='id', tokenize='unicode61'
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+    tokens, tokenize='unicode61'
 );
 """
 
@@ -424,9 +561,105 @@ class Database:
         return rows[0] if rows else None
 
     # ------------------------------------------------------------------ 初始化
+    def _table_columns(self, conn: sqlite3.Connection, table: str) -> set[str]:
+        try:
+            return {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        except Exception:
+            return set()
+
+    def _migrate_v2(self, conn: sqlite3.Connection) -> None:
+        """schema v1 → v2：补齐 M2 记忆字段（幂等；已有列跳过）。"""
+        additions: dict[str, list[tuple[str, str]]] = {
+            "memories": [
+                ("origin_umo", "TEXT DEFAULT ''"),
+                ("origin_channel", "TEXT DEFAULT ''"),
+                ("origin_peer_id", "TEXT DEFAULT ''"),
+                ("origin_platform", "TEXT DEFAULT ''"),
+                ("audience", "TEXT DEFAULT 'group'"),
+                ("subject_user_id", "TEXT DEFAULT ''"),
+                ("sensitivity", "TEXT DEFAULT 'normal'"),
+                ("cross_scene_safe", "INTEGER DEFAULT 0"),
+                ("canonical_key", "TEXT DEFAULT ''"),
+                ("merged_count", "INTEGER DEFAULT 0"),
+                ("evidence_event_ids", "TEXT DEFAULT '[]'"),
+                ("last_seen_at", "INTEGER DEFAULT 0"),
+                ("archived_at", "INTEGER DEFAULT 0"),
+                ("valid_from", "INTEGER DEFAULT 0"),
+                ("valid_to", "INTEGER DEFAULT 0"),
+            ],
+            "memory_assertions": [
+                ("kind", "TEXT DEFAULT 'fact'"),
+                ("sensitivity", "TEXT DEFAULT 'normal'"),
+                ("last_seen_at", "INTEGER DEFAULT 0"),
+                ("meta_json", "TEXT DEFAULT '{}'"),
+            ],
+            "events": [
+                ("channel", "TEXT DEFAULT ''"),
+                ("peer_id", "TEXT DEFAULT ''"),
+                ("msg_id", "TEXT DEFAULT ''"),
+                ("sender_name", "TEXT DEFAULT ''"),
+                ("is_bot", "INTEGER DEFAULT 0"),
+                ("summarized_at", "INTEGER DEFAULT 0"),
+                ("summary_id", "INTEGER DEFAULT 0"),
+                ("imported", "INTEGER DEFAULT 0"),
+            ],
+            "summaries": [
+                ("umo", "TEXT DEFAULT ''"),
+                ("channel", "TEXT DEFAULT ''"),
+                ("peer_id", "TEXT DEFAULT ''"),
+                ("event_count", "INTEGER DEFAULT 0"),
+                ("self_experience", "TEXT DEFAULT ''"),
+            ],
+            "core_memory_blocks": [
+                ("sensitivity", "TEXT DEFAULT 'normal'"),
+                ("meta_json", "TEXT DEFAULT '{}'"),
+                ("created_at", "INTEGER DEFAULT 0"),
+            ],
+            "persona_cards": [
+                ("sensitivity", "TEXT DEFAULT 'normal'"),
+                ("meta_json", "TEXT DEFAULT '{}'"),
+                ("created_at", "INTEGER DEFAULT 0"),
+            ],
+            "portrait": [
+                ("sensitivity", "TEXT DEFAULT 'normal'"),
+                ("meta_json", "TEXT DEFAULT '{}'"),
+            ],
+            "open_loops": [
+                ("audience", "TEXT DEFAULT 'group'"),
+                ("subject_user_id", "TEXT DEFAULT ''"),
+                ("sensitivity", "TEXT DEFAULT 'normal'"),
+                ("cross_scene_safe", "INTEGER DEFAULT 0"),
+                ("origin_umo", "TEXT DEFAULT ''"),
+                ("origin_channel", "TEXT DEFAULT ''"),
+                ("origin_peer_id", "TEXT DEFAULT ''"),
+            ],
+            "injection_log": [
+                ("role_id", "TEXT DEFAULT ''"),
+                ("channel", "TEXT DEFAULT ''"),
+                ("memory_ids_json", "TEXT DEFAULT '[]'"),
+                ("rejected_json", "TEXT DEFAULT '[]'"),
+                ("scope_summary", "TEXT DEFAULT ''"),
+            ],
+            "users": [
+                ("alias_json", "TEXT DEFAULT '[]'"),
+                ("last_channel", "TEXT DEFAULT ''"),
+            ],
+        }
+        for table, cols in additions.items():
+            existing = self._table_columns(conn, table)
+            if not existing:
+                continue
+            for name, ddl in cols:
+                if name not in existing:
+                    try:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+                    except Exception as exc:  # pragma: no cover - 防御
+                        logger.debug("迁移列 %s.%s 失败: %s", table, name, exc)
+
     def init_schema(self) -> None:
         with self.tx() as conn:
             conn.executescript(SCHEMA_SQL)
+            self._migrate_v2(conn)
             try:
                 conn.executescript(_FTS_SQL)
                 self.fts_enabled = True

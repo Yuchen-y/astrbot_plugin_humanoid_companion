@@ -1,12 +1,23 @@
-# M2 记忆系统方案（已确认，待实现）
+# M2 记忆系统方案（已确认，已实现）
 
-> 状态：**已确认**（2026-12-25，用户 m01221 决策），按本方案实现 M2，版本 **1.0.0-beta.2**。
+> 状态：**已确认并已实现**（2026-12-25，用户 m01221 决策；实现版本 **1.0.0-beta.2**，M2.1–M2.4 全部落地，186 测试通过）。
 > 决策修订：① `private` 可进群但不主动提及，仅同主体在群内主动 @ 要求转述时经“显式披露”通道当次可用（`secret` 另需明确许可词）；② 两个新开关都开启时按“真人式统一记忆”合并（跨受众合并，受众由敏感级+来源推导）。
 > 关联：[DESIGN.md](DESIGN.md) §5 记忆系统、§10 D 组配置、§11 数据模型、§12 命令、§13 里程碑。
 > 本文重点：**跨会话（跨群聊、私聊）记忆**的设计 + 两个默认开启的新开关，并列出 M2 全量记忆功能供你确认。
 > 现状：M1（v1.0.0-beta.1）已建好 `memories / memory_assertions / events / summaries / core_memory_blocks / persona_cards / portrait / open_loops` 等占位表与 `inject_*_block_tokens` 注入槽位预算，但尚未写入/检索；M2 做 schema v2 迁移后启用。
 
 ---
+
+## 0. 实现状态（1.0.0-beta.2）
+
+- **已实现**（M2.1–M2.4 全部）：跨会话受众模型与显式披露、两个开关与真人式统一合并、捕获与守卫、LLM 总结与断言、写入/去重/合并/更正、检索（关键词+可选 embedding/rerank+MMR）、分槽注入（7 块，硬上限 4000 字）、核心记忆、人物卡/画像、未完成话题、维护（衰减/保留/备份）、LLM 工具、历史导入、`/companion memory` 命令组、知识图谱最小实现（默认关）。
+- **代码位置**：`memory/`（`audience.py`、`classify.py`、`guards.py`、`store.py`、`writer.py`、`summarizer.py`、`retrieval.py`、`inject.py`、`core_memory.py`、`persona_memory.py`、`maintenance.py`、`history_import.py`、`tools.py`、`knowledge.py`、`service.py`）；`core/db.py`（schema v2 + `_migrate_v2`）；`core/defaults.py` / `_conf_schema.json`（388 项）；`inject/builder.py`（`MEMORY_PRIORITY`）；`main.py`（钩子 + 工具）；`commands.py`（`memory` 子命令）。
+- **测试**：`tests/test_memory.py`（41 例）+ `tests/test_integration.py` 记忆集成 3 例；全套 186 passed。
+- **与方案文字的差异（以代码为准）**：
+  - 总结合并静默窗口实现为 `summary_coalesce_quiet_seconds`（默认 0）+ 最长 `summary_coalesce_max_seconds`（默认 600）。
+  - `derive_audience`：私聊 `private` 且无主体时回退 `global`（方案表写 `user`，但无主体时无法定位用户，故回退 `global`）。
+  - 敏感关键词在实现中额外包含健康类词（不舒服/发烧/感冒/头疼/肚子疼/失眠 等）。
+  - 知识图谱为最小实现（两表 + 简单三元组抽取 + 默认关注入块 `memory_kg`）。
 
 ## 1. 目标与范围
 
@@ -129,7 +140,7 @@
   2. 发送者是该记忆的**同主体**（`sender_id == mem.subject_user_id`，防止别人套话）；
   3. bot 被**主动 @**（`@bot` 或回复 bot 消息；`private_disclosure_require_at=true`，默认开；关闭后也接受叫 bot 名字）；
   4. 文本包含**转述请求**（`说/讲/告诉/转告/分享/公开/提/聊/透露` 等）且包含**私聊指代**（`私聊/私下/之前说过/上次说的/我跟你说/我告诉过你/那件事/我的秘密/心里话/我的事` 等）或明确许可（`可以/允许/没问题/尽管` + 说类动词）。
-  - 例：`@小鲸鱼 把我私聊跟你说的那件事告诉大家`、`@小鲸鱼 说说我的秘密`、`@小鲸鱼 我之前跟你说的可以公开`。
+  - 例：`@小伴 把我私聊跟你说的那件事告诉大家`、`@小伴 说说我的秘密`、`@小伴 我之前跟你说的可以公开`。
 - 命中后当轮 `DisclosureContext(explicit=True, sender_id=..., permission=bool)`：`private` 记忆仅当 `subject_user_id == sender_id` 时放行（原因码 `EXPLICIT_DISCLOSURE`）；`secret` 还要求 `permission=True`（明确许可词），否则仍拒绝（`EXPLICIT_PERMISSION_REQUIRED`）。`cross_scene_safe` 不能替代披露；管理员命令不能代用户披露（管理员只能改受众/安全标记并审计）。
 - 披露**仅当次有效**（`private_disclosure_persist_group=false` 默认）：不自动把记忆变成可主动提及；仅在 `memory_sessions` 记一条 `via="explicit_disclosure"` 的 provenance 供审计与 `explain`；若 `private_disclosure_persist_group=true`，则把该群写入 `meta_json.disclosed_groups`，之后在该群可免 @ 提及（仍不进入其他群）。
 - 披露注入：与相关记忆同槽，但加显式包装“用户在本群明确要求你转述他/她私下告诉你的内容；只可转述与请求相关的私密记忆，不得主动补充其它私密内容；群内其他人可见”。若没有匹配的私密记忆 → 不注入，正常回复“没有相关记忆/记不清”。
@@ -448,7 +459,7 @@ M1 已建占位表（`core/db.py`，`SCHEMA_VERSION=1`）。M2 迁移到 `SCHEMA
 - `memory_open_loops`：查未完成话题；
 - `memory_reconstruction`（`tool_reconstruction_enabled=false` 默认关）：LLM 重建/整理记忆（管理员显式触发，带审计）。
 - 开关：`memory_tools_enabled=true`、`tool_remember_enabled=true`、`tool_recall_enabled=true`、`tool_notes_enabled=true`、`tool_people_enabled=true`、`tool_reconstruction_enabled=false`、`allow_group_remember=false`。
-- 工具实现方式沿用 M1（M1 目前未注册 LLM 工具；M2 用 AstrBot main.py 的 `filter.llm_tool`/FunctionTool 注册，待实现时用 AstrBot 4.30.4 实测 API）。
+- 工具实现方式：`main.py` 用 `@filter.llm_tool(name=...)` 注册（`memory_search / memory_remember / memory_note / memory_people / memory_reconstruction`），受 `tool_*_enabled` 控制。
 - 工具写入也走同一分类/去重/受众校验；工具读受 2.5 门控。
 
 ### 3.10 历史导入
@@ -544,7 +555,7 @@ F 组（注入，M1 已存在，M2 扩展）：
 - `allow_self_timeline_everywhere`：global 自我时间线全场景；false 时仅来源会话。
 - `enable_acl_rules` / `hide_pending_review`：可选 ACL 规则表 / 隐藏待审；默认 true。
 
-### 4.3 D 组完整键清单（M2 结束后约 161 项）
+### 4.3 D 组完整键清单（M2 实现后共 179 项）
 
 `★` = 常用项。默认 `true` 的内部布尔在 schema 为 `true`，其余 schema 留空。以下为内部默认值（`core/defaults.py`）：
 

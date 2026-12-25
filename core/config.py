@@ -49,6 +49,11 @@ ENUMS: dict[str, tuple[str, ...]] = {
     "last_interaction_mode": ("with_last_msg", "ignore_last"),
     "schedule_time_granularity": ("flexible", "hour", "half_hour"),
     "cycle_description_style": ("default", "poetic", "plain"),
+    # M2 记忆模块
+    "capture_group_mode": ("auto", "engagement_only", "keywords"),
+    "retrieval_mode": ("auto", "keyword", "embedding"),
+    "recall_gate_mode": ("auto", "on", "off"),
+    "core_llm_management_mode": ("explicit_only", "auto"),
 }
 
 # 数值范围约束

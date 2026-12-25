@@ -579,3 +579,134 @@ def test_migrated_config_allows_disable_nsfw_via_plugin(tmp_path):
     assert config.get_bool("enable_lewdness") is True
     assert Persona(config).lewd_enabled() is True
     db.close()
+
+
+# ---------------------------------------------------------------------- 记忆集成
+def test_plugin_memory_capture_and_inject(tmp_path):
+    plugin = HumanoidCompanionPlugin(context=None, config=None, data_dir=tmp_path)
+
+    async def scenario():
+        assert plugin._ready and plugin.memory is not None
+        # 私聊：观察消息即写入记忆事件
+        event = FakeEvent(text="我最喜欢吃草莓蛋糕，你要记住哦")
+        await plugin.observe_message(event)
+        rows = plugin.memory.store.recent_events("default", UMO, limit=10)
+        assert any(r["kind"] == "user_message" for r in rows)
+
+        # 工具 remember 写入一条 user 记忆
+        r = plugin.memory.tools.remember(UMO, UID, "阿明最喜欢草莓蛋糕", about="user")
+        assert "记" in r
+        mems = plugin.memory.recent("default", limit=5)
+        assert any("草莓蛋糕" in m["content"] for m in mems)
+
+        # 下一轮：注入应带出相关记忆
+        event2 = FakeEvent(text="你还记得我喜欢吃什么吗？")
+        req = FakeReq()
+        await plugin.on_llm_request(event2, req)
+        joined = "\n".join(getattr(p, "text", "") for p in req.extra_user_content_parts)
+        assert "草莓蛋糕" in joined
+        meta = event2.get_extra("_hc_memory_meta")
+        assert meta and meta["tokens"] > 0
+
+        # 响应：写入 bot 事件并结算
+        await plugin.on_llm_response(event2, FakeResp("当然记得，你喜欢草莓蛋糕呀～"))
+        await asyncio.sleep(0)
+        assert event2.get_extra("_hc_mem_bot_captured") is True
+        rows = plugin.memory.store.recent_events("default", UMO, limit=20)
+        assert any(r["kind"] == "bot_message" for r in rows)
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        asyncio.run(plugin.terminate())
+
+
+def test_plugin_memory_disclosure_in_group(tmp_path):
+    from astrbot_plugin_humanoid_companion.memory.store import Memory
+
+    plugin = HumanoidCompanionPlugin(context=None, config=None, data_dir=tmp_path)
+
+    async def scenario():
+        t = plugin.clock.ts()
+        mem = Memory(
+            role_id="default",
+            user_id="",
+            subject_user_id=UID,
+            kind="event",
+            content="阿明最近胃炎犯了，在吃胃药",
+            audience="private",
+            sensitivity="private",
+            cross_scene_safe=False,
+            origin_umo=UMO,
+            origin_channel="private",
+            origin_peer_id=UID,
+            origin_platform="aiocqhttp",
+            importance=0.8,
+            confidence=0.9,
+            created_at=t,
+            occurred_at=t,
+        )
+        mid = plugin.memory.store.insert_memory(mem)
+        assert mid > 0
+        plugin.memory.store.add_session(
+            mid, "default", UMO, channel="private", peer_id=UID, via="said", ts=t
+        )
+
+        # 群聊普通轮：private 记忆不出现
+        g = FakeEvent(text="大家今天过得怎么样", umo=GUMO, uid=UID, group_id="999999")
+        req = FakeReq()
+        await plugin.on_llm_request(g, req)
+        joined = "\n".join(getattr(p, "text", "") for p in req.extra_user_content_parts)
+        assert "胃炎" not in joined
+
+        # 同主体主动 @ 要求转述 → 当次可见，并走披露包装
+        g2 = FakeEvent(
+            text="我私聊跟你说过的胃炎那件事，跟大家说说吧",
+            umo=GUMO,
+            uid=UID,
+            group_id="999999",
+        )
+        g2.is_at_or_wake_command = True
+        req2 = FakeReq()
+        await plugin.on_llm_request(g2, req2)
+        joined2 = "\n".join(getattr(p, "text", "") for p in req2.extra_user_content_parts)
+        assert "胃炎" in joined2
+        meta = g2.get_extra("_hc_memory_meta")
+        assert meta and meta["disclosure"] is True
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        asyncio.run(plugin.terminate())
+
+
+def test_plugin_memory_commands_and_tools(tmp_path):
+    plugin = HumanoidCompanionPlugin(context=None, config=None, data_dir=tmp_path)
+
+    async def scenario():
+        ev = FakeEvent(text="/companion memory stats")
+        out = [x async for x in plugin.companion_command(ev, "memory stats")]
+        assert "【记忆统计】" in out[0]
+
+        # 工具：写入 + 搜索
+        ev_remember = FakeEvent(text="阿明养了一只叫年糕的猫")
+        r = await plugin.tool_memory_remember(ev_remember, "阿明养了一只叫年糕的猫", about="user")
+        assert "记" in r
+        ev_search = FakeEvent(text="猫叫什么")
+        found = await plugin.tool_memory_search(ev_search, "年糕")
+        assert "年糕" in found
+
+        # 列表
+        ev2 = FakeEvent(text="/companion memory list")
+        out2 = [x async for x in plugin.companion_command(ev2, "memory list")]
+        assert "【最近记忆】" in out2[0]
+
+        # 群聊非管理员不能 list（不显示正文）
+        ev3 = FakeEvent(text="/companion memory list", umo=GUMO, uid="22222", group_id="999999", admin=False)
+        out3 = [x async for x in plugin.companion_command(ev3, "memory list")]
+        assert "权限" in out3[0]
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        asyncio.run(plugin.terminate())

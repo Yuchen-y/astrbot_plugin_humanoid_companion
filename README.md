@@ -1,6 +1,6 @@
 # astrbot_plugin_humanoid_companion（拟人陪伴）
 
-AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入，按阶段扩展记忆与主动消息。当前版本 **1.0.0-beta.1（M1）**。
+AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆，按阶段扩展主动消息。当前版本 **1.0.0-beta.2（M2）**。
 
 > 设计文档：[docs/DESIGN.md](docs/DESIGN.md)；变更记录：[CHANGELOG.md](CHANGELOG.md)
 
@@ -8,12 +8,12 @@ AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪
 
 | 阶段 | 版本 | 内容 | 状态 |
 | --- | --- | --- | --- |
-| M1 | `1.0.0-beta.1` | 插件骨架、角色卡/关系/情绪/精力/身体/日程/心理层、状态注入、命令组、lili_state 迁移 | ✅ 当前 |
-| M2 | `1.0.0-beta.2` | 记忆子系统（捕获/总结/检索/注入/工具/人物卡/维护） | ⏳ 规划中 |
+| M1 | `1.0.0-beta.1` | 插件骨架、角色卡/关系/情绪/精力/身体/日程/心理层、状态注入、命令组、lili_state 迁移 | ✅ 已完成 |
+| M2 | `1.0.0-beta.2` | 记忆子系统：跨会话记忆（跨群聊/群私互通/显式披露）、捕获/守卫/总结/断言/检索/注入/核心/人物卡/画像/未完成/维护/工具/历史导入/知识图谱（默认关） | ✅ 当前 |
 | M3 | `1.0.0-beta.3` | 主动消息与群聊（wake 驱动、意图/裁决/预算/节奏） | ⏳ 规划中 |
 | M4 | `1.0.0-beta.4` | Web 面板、桥接 API、导入导出、预设、发布文档 | ⏳ 规划中 |
 
-M1 只负责**状态与注入**；`/companion proactive`、`/companion memory` 等命令是占位（M2/M3 接入后返回真实数据）。
+M2 已接入**记忆子系统**（`/companion memory ...` 可用）；`/companion proactive`、`/companion group`、`/companion history` 仍为 M3 占位。
 
 ## 环境要求
 
@@ -43,10 +43,10 @@ M1 只负责**状态与注入**；`/companion proactive`、`/companion memory` �
 
 注意两个例外/约定：
 
-- **布尔开关**（`enabled`、`allow_erotic_content`、`enable_lewdness`、`jargon_enabled` 等共 51 个内部默认为 `true` 的键）：schema 默认值先填为 `true`，这样在 WebUI 里关掉才会真正生效（否则 `false` 与空值无法区分）。其余类型（字符串/数字/列表/对象）默认值仍全部为空。
+- **布尔开关**（`enabled`、`allow_erotic_content`、`enable_lewdness`、`jargon_enabled`、`memory_cross_group_enabled` 等共 114 个内部默认为 `true` 的键）：schema 默认值先填为 `true`，这样在 WebUI 里关掉才会真正生效（否则 `false` 与空值无法区分）。其余类型（字符串/数字/列表/对象）默认值仍全部为空。
 - 等整个版本功能完成后再统一设置正式默认值，届时只需改 `_conf_schema.json` 与 `core/defaults.py` 的 `INTERNAL_DEFAULTS`。
 
-完整 207 个配置项见 `_conf_schema.json`，分组为：A 基础与模型、B 角色与人设、C 生活与状态、F 注入与编排、G 桥接/面板/日志（D 记忆、E 主动消息为 M2/M3 预留）。
+完整 388 个配置项见 `_conf_schema.json`，分组为：A 基础与模型（20）、B 角色与人设（61）、C 生活与状态（95）、D 记忆与知识（179）、F 注入与编排（19）、G 桥接/面板/日志（14）；E 主动消息（M3）尚未加入。
 
 常用项：
 
@@ -63,6 +63,13 @@ M1 只负责**状态与注入**；`/companion proactive`、`/companion memory` �
 | `night_mode_enabled` / `night_start_hour` / `night_end_hour` | 夜间睡眠窗口 | `true` / 23 / 6 |
 | `admin_ids` | 管理员 QQ 列表（空=按 AstrBot 管理员判断） | 空 |
 | `role_bindings` | 多角色绑定，如 `10001=role_a;*=default` | 空 |
+| `memory_enabled` | 记忆子系统总开关 | `true` |
+| `memory_cross_group_enabled` | 跨群聊记忆（群 A 记忆在群 B 可见） | `true` |
+| `memory_cross_private_group_enabled` | 群私互通（私聊与群聊记忆互通） | `true` |
+| `private_disclosure_enabled` / `private_disclosure_require_at` | 群内显式披露通道 / 是否要求主动 @ | `true` / `true` |
+| `memory_cross_platform_enabled` | 跨平台记忆（默认关，仅同 role+platform 共享） | `false` |
+| `capture_group_mode` | 群聊捕获模式：`auto` / `always` / `keywords` / `off` | `auto` |
+| `inject_max_chars` / `inject_top_k` | 记忆注入硬上限（4000 字）/ 相关记忆条数 | 4000 / 8 |
 
 ## 命令
 
@@ -80,7 +87,16 @@ M1 只负责**状态与注入**；`/companion proactive`、`/companion memory` �
 | `/companion self-check` | 自检：配置校验、数据库完整性、插件就绪状态 |
 | `/companion export`、`backup` | 导出配置与统计 JSON、备份数据库 |
 | `/companion config export\|import <json>\|reset\|preset <default\|low\|high>` | 配置导出/导入/重置/一键预设 |
-| `/companion memory`、`proactive`、`group`、`history` | 占位（M2/M3 接入） |
+| `/companion memory stats` | 记忆统计（数量 + 开关状态） |
+| `/companion memory search <关键词>` | 搜索记忆（管理员；群聊不显示正文） |
+| `/companion memory list [N]` | 最近记忆（管理员） |
+| `/companion memory explain <id>` | 解释某条记忆的可见性与来源（管理员） |
+| `/companion memory core [list\|add <内容>\|del <ID>\|pin <ID>]` | 核心记忆管理（管理员） |
+| `/companion memory forget <id>` | 删除一条记忆（管理员） |
+| `/companion memory import-history [--dry-run]` | 导入宿主历史会话（管理员） |
+| `/companion memory decay [--dry-run]` / `backup` | 衰减与归档 / 备份记忆数据库（管理员） |
+| `/companion memory kg [list\|add <主语> <关系> <宾语>\|clear]` | 知识图谱（默认关；管理员） |
+| `/companion proactive`、`group`、`history` | 占位（M3 接入） |
 
 群聊中修改类命令需要管理员权限（`admin_ids` 非空时按名单；否则按 AstrBot 管理员；私聊默认视为管理员）。
 
@@ -91,6 +107,47 @@ M1 只负责**状态与注入**；`/companion proactive`、`/companion memory` �
 3. 检查通过后停用 `astrbot_plugin_lili_state`（按约定迁移后停用；插件不会自动改 AstrBot 的插件列表）。
 4. 迁移是**幂等**的：已迁移的配置项/事件不会重复覆盖或写入；`lili_state` 中非空值写进本插件，布尔开关以 lili_state 的显式值为准，其余用户已显式设置过的配置不会被覆盖。
 5. 若 lili_state 数据默认位置找不到，可在配置 `lili_state_data_root` 指定其 `data` 目录。
+
+## 记忆系统（M2）
+
+对应方案与全部判定细节：[docs/M2_MEMORY.md](docs/M2_MEMORY.md)。
+
+### 跨会话受众模型
+
+每条记忆有 `audience`（`global` / `user` / `group` / `private`）、`sensitivity`（`normal` / `sensitive` / `private` / `secret`）、`cross_scene_safe`、`origin_*`（来源会话/渠道/对端）与 `memory_sessions`（出现在哪些会话里）。
+
+| audience | 含义 | 默认来源 |
+| --- | --- | --- |
+| `global` | 公开/角色自身常识，任何会话可见 | 机器人自我记忆、公开信息 |
+| `user` | 关于某人的非敏感信息（`subject_user_id` 指代） | 私聊普通陈述 |
+| `group` | 某个群的公开信息 | 群聊公开内容 |
+| `private` | 敏感/亲密/明确保密（`sensitivity` 至少 `private`） | 私聊敏感内容、群聊中敏感内容、显式秘密 |
+
+两个独立开关（均默认开启）：
+
+- `memory_cross_group_enabled`：跨群聊——`group` 记忆在同平台的其他群可见（需成员/主体/安全条件）。
+- `memory_cross_private_group_enabled`：群私互通——私聊的 `user` 记忆可进群（主体在场时），群聊的 `group` 记忆可进私聊（成员/主体/`cross_scene_safe`）。
+
+**显式披露（`private` 记忆进群）**：`private` 记忆默认**不注入群聊**，也**不随互通开关自动进群**；仅当同主体在群里**主动 @** 机器人并要求转述私聊内容时，经“显式披露”通道**当次**可用（`memory_sessions.via="explicit_disclosure"`，默认不持久化到该群）；`secret` 还需明确许可词（“可以告诉他/可以说”）。非主体、管理员代说、“@bot 说说今天天气”等均不触发。
+
+**真人式统一记忆**：当两个开关都开启时，同一 `role+platform+subject+canonical_key` 的记忆跨受众统一合并（不再按来源会话拆分），`audience` 由敏感级与来源推导（sensitive/private → `private`；有群来源 → `group`；私聊普通 → `user`；bot/公开 → `global`）；合并取更严的敏感级、`cross_scene_safe` 取或、`importance/confidence` 取大、追加证据与 `memory_sessions` 来源。只开一个开关或都关闭时按来源会话/对端分开合并。
+
+隐私红线：群聊命令/注入不打印 `private`/`secret` 正文；敏感条目不进群聊核心记忆、人物卡与画像；跨平台默认关闭；管理员不能代他人披露。
+
+### 功能
+
+- **捕获与守卫**：用户消息 / 机器人回复入 `events`；低信息守卫、话题切换守卫（`topic_shift_guard_*`）、近期事实守卫（`recent_fact_guard_*`）、跨窗口连续性（`cross_window_*`）；群聊捕获模式 `capture_group_mode`（`auto`/`always`/`keywords`/`off`，`auto` = 被 @/回复/关键词/群内近期活跃才捕获）；私聊捕获 `capture_private_enabled`。
+- **总结与断言**：按 `summary_min_events` / `summary_trigger_interval_minutes` 触发 LLM 总结（`summary_*`：事件数、输入/输出上限、重试、退避、每小时调用上限、并发、熔断、隔离重试）；输出 JSON 含 `summary` / `assertions` / `self_experience` / `open_loops` / `resolved_open_loops`；断言层写入 `memory_assertions`（去重、合并、更正 `supersedes`）；无 provider/失败时保留事件并记录原因。
+- **写入与合并**：`MemoryWriter` 把断言转成 `memories`（含 `canonical_key`、`fingerprint` 幂等、去重合并 `merge_into`、`supersedes` 更正、敏感分级与受众收紧 `tighten`）；写入受 `write_gate` 门控（第一人称校验、玩笑/假设/转述识别、敏感词脱敏 `redact_sensitive_text`）。
+- **检索**：`Retriever.recall` —— 关键词（FTS5 bigram / 相似度）+ 可选 embedding（`embedding_provider_id`，失败降级纯关键词）+ 可选 rerank（`rerank_provider_id`）+ 时间衰减 `freshness` + 重要度/置信度/强化 + 作用域加成 + MMR 去重；召回闸门 `recall_gate_mode`；可见性判定 `decide_visibility`（按受众/在场/开关/披露返回原因码）。
+- **分槽注入**：`memory_core`（核心记忆，冻结快照缓存）、`memory_relevant`（相关记忆）、`memory_persona`（人物卡）、`memory_open_loop`（未完成话题）、`memory_recent`（最近事件）、`memory_cross_session`（跨会话近况，不含 `private`）、`memory_kg`（知识图谱，默认关）；各自预算与优先级，总硬上限 `inject_max_chars`（4000 字，不随配置放宽）；全部走 `TextPart.mark_as_temp()` 临时注入，不写历史。
+- **核心记忆 / 人物卡 / 画像 / 未完成**：`core_memory_blocks` 自动蒸馏（`core_auto_distill_enabled`）与 `/companion memory core` 管理；`persona_cards` 人物卡（印记、特征、权重、吸收、群常客）；`portrait` 画像（LLM 更新，`portrait_*`）；`open_loops` 未完成话题（总结产出 + 手动）。
+- **维护**：衰减/归档（`decay_*`）、保留期清理（`retention_*`）、每日备份（`backup_*`）、WAL checkpoint、周期任务 `run_periodic`。
+- **工具**（LLM 工具，受 `tool_*_enabled` 控制）：`memory_search`、`memory_remember`（群聊受 `allow_group_remember` 限制）、`memory_note`、`memory_people`、`memory_reconstruction`（默认关）。
+- **历史导入**：`/companion memory import-history` 读取宿主 `conversation_manager` 的私聊历史（`history_import_*`：仅私聊、最大会话数、最大事件数），去重写入 `events`（`imported=1`）。
+- **知识图谱**：默认关的最小实现（`knowledge_graph_enabled=false`；`knowledge_nodes`/`knowledge_edges` 两表，从断言抽取简单三元组，启用后注入 `memory_kg` 块）。
+- **供 M3/M4 使用的接口**：`MemoryService.capture_user/capture_bot/build_injection/after_turn/drain/stats/search/explain/forget`、`MemoryTools`、`MemoryStore`。
+
 
 ## 注入方式
 
@@ -107,11 +164,15 @@ M1 只负责**状态与注入**；`/companion proactive`、`/companion memory` �
 TZ=Asia/Shanghai python -m pytest tests/ -q
 ```
 
-当前：`142 passed`（`tests/test_core.py`、`tests/test_roleplay.py`、`tests/test_integration.py`）。测试覆盖配置空默认/校验、时钟、数据库、去重与文本工具；角色卡/关系/情绪/身体/日程/心理层/主人/群聊风格/输入状态/更新器；注入构造器、插件钩子、命令组、lili_state 迁移。
+当前：`186 passed`（`tests/test_core.py`、`tests/test_roleplay.py`、`tests/test_memory.py`、`tests/test_integration.py`）。测试覆盖配置空默认/校验、时钟、数据库、去重与文本工具；角色卡/关系/情绪/身体/日程/心理层/主人/群聊风格/输入状态/更新器；记忆受众/可见性/披露/守卫/分类/存储/写入/总结/检索/注入/核心/人物卡/维护/历史导入/服务/知识图谱；注入构造器、插件钩子、命令组、lili_state 迁移、记忆钩子与命令。
 
-## 已知限制（M1）
+## 已知限制（M2）
 
-- 记忆与主动消息尚未实现：`/companion memory|proactive|group|history` 为占位；`why` 的 `last_proactive` 显示"暂无记录（M3 功能）"。
+- 主动消息与群聊（M3）尚未实现：`/companion proactive|group|history` 为占位；`why` 的 `last_proactive` 显示"暂无记录（M3 功能）"。
+- Web 面板、对外 HTTP/MCP 记忆接口（M4）尚未实现；`external_api_*` 配置保留未启用。
+- 知识图谱仅最小实现（默认关），不做实体消歧/多跳推理。
+- embedding / rerank 依赖宿主 provider；未配置时自动退回关键词检索。
+- 记忆总结、画像更新、情绪 LLM 更新需要可用的 LLM provider；不可用时只走规则/模板路径。
 - 日程 LLM 生成（`schedule_llm_enabled=true`）与情绪 LLM 更新（`mood_use_llm_for_delta=true`）在无 provider 时自动退回规则。
 - 天气需要配置 `weather_api_key`，未配置时跳过天气。
 - 仅验证 `aiocqhttp`；其他平台未测试。

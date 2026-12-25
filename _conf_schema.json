@@ -1076,12 +1076,1105 @@
     "hint": "",
     "default": 0
   },
+  "__group__D. 记忆与知识": {
+    "description": "═══ D. 记忆与知识 ═══",
+    "type": "string",
+    "hint": "",
+    "default": "",
+    "invisible": true
+  },
+  "memory_cross_group_enabled": {
+    "description": "跨群聊记忆",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "memory_cross_private_group_enabled": {
+    "description": "群聊/私聊记忆互通",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "private_disclosure_enabled": {
+    "description": "群聊显式披露通道",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "private_disclosure_require_at": {
+    "description": "披露要求同主体主动 @",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "private_disclosure_persist_group": {
+    "description": "披露后该群免 @ 可提及",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "memory_cross_platform_enabled": {
+    "description": "跨平台共享记忆",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "private_recall_enabled": {
+    "description": "私聊记忆召回",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "group_recall_enabled": {
+    "description": "群聊记忆召回",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "allow_group_public_in_private": {
+    "description": "群公开记忆可进私聊",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "allow_self_timeline_everywhere": {
+    "description": "自我时间线全场景",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "enable_acl_rules": {
+    "description": "启用记忆 ACL 规则",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "hide_pending_review": {
+    "description": "隐藏待审记忆",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "subject_mention_enabled": {
+    "description": "最近被提及算主体在场",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "subject_mention_recent_turns": {
+    "description": "主体在场回看轮数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "cross_session_recent_events_enabled": {
+    "description": "跨会话近况注入",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "cross_session_recent_hours": {
+    "description": "跨会话近况回看小时",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "cross_session_recent_limit": {
+    "description": "跨会话近况最多条数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "memory_embed_secret_enabled": {
+    "description": "secret 记忆生成 embedding",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "memory_enabled": {
+    "description": "记忆模块总开关",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "capture_user_messages": {
+    "description": "捕获用户消息",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "capture_bot_responses": {
+    "description": "捕获 bot 回复",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "capture_min_chars": {
+    "description": "捕获最小字数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "capture_private_enabled": {
+    "description": "捕获私聊",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "capture_group_enabled": {
+    "description": "捕获群聊",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "capture_group_mode": {
+    "description": "群聊捕获模式",
+    "type": "string",
+    "hint": "",
+    "default": ""
+  },
+  "capture_group_keywords": {
+    "description": "群聊捕获关键词",
+    "type": "string",
+    "hint": "",
+    "default": ""
+  },
+  "capture_group_window_minutes": {
+    "description": "群聊参与窗口（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "extract_stable_facts": {
+    "description": "抽取稳定事实",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "record_relationship_edges": {
+    "description": "记录关系边",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "relax_mention_policy": {
+    "description": "放宽提及策略",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "source_retention_days": {
+    "description": "来源原文保留天数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "low_information_guard_enabled": {
+    "description": "低信息守卫",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "low_information_gap_minutes": {
+    "description": "低信息间隔（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "suppress_memory_on_low_information": {
+    "description": "低信息不写记忆",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "topic_shift_guard_enabled": {
+    "description": "话题切换守卫",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "topic_shift_guard_recent_events": {
+    "description": "话题切换回看条数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "suppress_memory_on_topic_shift": {
+    "description": "话题切换不写记忆",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "recent_fact_guard_enabled": {
+    "description": "近期事实守卫",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "recent_fact_guard_hours": {
+    "description": "近期事实回看小时",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "recent_fact_guard_event_limit": {
+    "description": "近期事实回看条数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "recent_fact_guard_max_items": {
+    "description": "近期事实最多条数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "group_actor_relevance_guard_enabled": {
+    "description": "群成员相关性守卫",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "cross_window_recent_continuity_enabled": {
+    "description": "跨窗口连续性上下文",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "cross_window_recent_minutes": {
+    "description": "跨窗口回看分钟",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "cross_window_recent_event_limit": {
+    "description": "跨窗口事件条数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "cross_window_group_to_private_enabled": {
+    "description": "跨窗口 群→私聊",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "cross_window_private_to_group_enabled": {
+    "description": "跨窗口 私聊→群",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "cross_window_group_to_group_enabled": {
+    "description": "跨窗口 群→群",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "cross_window_excluded_groups": {
+    "description": "跨窗口排除群",
+    "type": "string",
+    "hint": "",
+    "default": ""
+  },
+  "summary_enabled": {
+    "description": "批量总结开关",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "summary_min_events": {
+    "description": "总结触发事件数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "summary_trigger_interval_minutes": {
+    "description": "总结触发间隔（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "summary_max_events_per_summary": {
+    "description": "单批最大事件数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "summary_max_input_chars": {
+    "description": "总结输入最大字数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "summary_max_summary_chars": {
+    "description": "总结输出最大字数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "summary_evidence_events": {
+    "description": "总结证据事件数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "summary_coalesce_quiet_seconds": {
+    "description": "总结合并静默秒数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "summary_coalesce_max_wait_seconds": {
+    "description": "总结合并最长等待秒数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "summary_max_retries": {
+    "description": "总结最大重试次数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "summary_retry_backoff_seconds": {
+    "description": "总结重试退避秒数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "summary_max_calls_per_session_hour": {
+    "description": "每会话每小时总结上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "summary_max_concurrent_calls": {
+    "description": "总结并发上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "summary_daily_max_calls": {
+    "description": "总结每日调用上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "summary_daily_max_tokens": {
+    "description": "总结每日 Token 上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "summary_failure_circuit_threshold": {
+    "description": "总结失败熔断阈值",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "summary_quarantine_auto_retry_days": {
+    "description": "隔离自动重试天数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "summary_worthiness_gate_enabled": {
+    "description": "总结价值门控",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "summary_self_experience_enabled": {
+    "description": "记录自身体验",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "summary_self_experience_max_chars": {
+    "description": "自身体验最大字数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "summary_topic_segmentation_enabled": {
+    "description": "话题分段",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "summary_auto_drain_enabled": {
+    "description": "自动排空待总结",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "assertions_enabled": {
+    "description": "断言层开关",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "assertions_max_per_batch": {
+    "description": "每批最大断言数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "write_min_confidence": {
+    "description": "写入最低置信度",
+    "type": "float",
+    "hint": "",
+    "default": 0
+  },
+  "write_dedup_similarity": {
+    "description": "写入去重相似度",
+    "type": "float",
+    "hint": "",
+    "default": 0
+  },
+  "sensitive_redaction_enabled": {
+    "description": "敏感数据脱敏",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "retrieval_enabled": {
+    "description": "记忆检索开关",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "retrieval_mode": {
+    "description": "检索模式",
+    "type": "string",
+    "hint": "",
+    "default": ""
+  },
+  "retrieval_top_k": {
+    "description": "检索条数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "retrieval_max_chars": {
+    "description": "检索结果最大字数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "retrieval_max_item_chars": {
+    "description": "单条记忆最大字数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "retrieval_embedding_enabled": {
+    "description": "启用向量检索",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "retrieval_embedding_weight": {
+    "description": "向量权重",
+    "type": "float",
+    "hint": "",
+    "default": 0
+  },
+  "retrieval_embedding_top_k": {
+    "description": "向量候选数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "retrieval_embedding_score_threshold": {
+    "description": "向量相似度阈值",
+    "type": "float",
+    "hint": "",
+    "default": 0
+  },
+  "retrieval_embedding_timeout_ms": {
+    "description": "向量检索超时（毫秒）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "retrieval_rerank_enabled": {
+    "description": "启用重排",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "retrieval_rerank_candidate_limit": {
+    "description": "重排候选数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "retrieval_rerank_timeout_ms": {
+    "description": "重排超时（毫秒）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "retrieval_mmr_redundancy_weight": {
+    "description": "MMR 去冗余权重",
+    "type": "float",
+    "hint": "",
+    "default": 0
+  },
+  "retrieval_dedupe_content_ratio": {
+    "description": "内容去重阈值",
+    "type": "float",
+    "hint": "",
+    "default": 0
+  },
+  "retrieval_scope_bonus_scale": {
+    "description": "作用域加成",
+    "type": "float",
+    "hint": "",
+    "default": 0
+  },
+  "retrieval_keyword_fallback_min_fts_candidates": {
+    "description": "关键词回退最少候选",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "retrieval_recall_latency_budget_ms": {
+    "description": "检索延迟预算（毫秒）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "retrieval_fuzzy_correction_enabled": {
+    "description": "模糊纠错",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "retrieval_temporal_llm_fallback_enabled": {
+    "description": "时间推理 LLM 回退",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "memory_embedding_provider_id": {
+    "description": "embedding provider（空=首个可用）",
+    "type": "string",
+    "hint": "",
+    "default": ""
+  },
+  "memory_rerank_provider_id": {
+    "description": "rerank provider（空=首个可用）",
+    "type": "string",
+    "hint": "",
+    "default": ""
+  },
+  "recall_gate_mode": {
+    "description": "召回门槛模式",
+    "type": "string",
+    "hint": "",
+    "default": ""
+  },
+  "recall_gate_timeout_seconds": {
+    "description": "召回门槛超时（秒）",
+    "type": "float",
+    "hint": "",
+    "default": 0
+  },
+  "core_memory_enabled": {
+    "description": "核心记忆开关",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "core_max_blocks": {
+    "description": "核心记忆最大块数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "core_max_chars": {
+    "description": "核心记忆最大字数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "core_max_block_chars": {
+    "description": "单块最大字数（0=不限）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "core_auto_distill_enabled": {
+    "description": "自动蒸馏核心记忆",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "core_auto_distill_max_blocks": {
+    "description": "自动蒸馏最大块数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "core_auto_distill_min_salience": {
+    "description": "蒸馏最低显著度",
+    "type": "float",
+    "hint": "",
+    "default": 0
+  },
+  "core_llm_management_enabled": {
+    "description": "LLM 管理核心记忆",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "core_llm_management_mode": {
+    "description": "核心记忆管理模式",
+    "type": "string",
+    "hint": "",
+    "default": ""
+  },
+  "core_include_updated_date": {
+    "description": "核心记忆附带更新日期",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "core_session_freeze_idle_seconds": {
+    "description": "核心记忆冻结空闲秒数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "core_consolidator_enabled": {
+    "description": "核心记忆定期整理",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "core_consolidator_interval_minutes": {
+    "description": "整理间隔（分钟）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "core_consolidator_lookback_hours": {
+    "description": "整理回看小时",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "core_content_filter_patterns": {
+    "description": "核心记忆内容过滤",
+    "type": "string",
+    "hint": "",
+    "default": ""
+  },
+  "persona_memory_enabled": {
+    "description": "人物卡开关",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "persona_memory_max_chars": {
+    "description": "人物卡最大字数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "persona_memory_max_items": {
+    "description": "人物卡最多条数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "persona_memory_max_item_chars": {
+    "description": "人物卡单条最大字数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "persona_imprint_keep_forever": {
+    "description": "印记永久保留",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "persona_weight_enabled": {
+    "description": "人物分量",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "persona_absorb_enabled": {
+    "description": "人物卡吸收",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "group_regulars_enabled": {
+    "description": "群熟人卡",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "group_regulars_limit": {
+    "description": "群熟人上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "memory_injection_enabled": {
+    "description": "记忆注入开关",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "inject_top_k": {
+    "description": "注入条数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "inject_max_chars": {
+    "description": "注入最大字数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "inject_max_item_chars": {
+    "description": "单条注入最大字数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "inject_include_raw_events": {
+    "description": "注入原始事件",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "inject_temporal_aggregate_max_chars": {
+    "description": "时间聚合最大字数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "inject_tone_abstraction_enabled": {
+    "description": "语气抽象",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "inject_empty_recall_notice": {
+    "description": "空召回提示",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "injection_logs_enabled": {
+    "description": "注入日志",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "humanization_enabled": {
+    "description": "拟人化新鲜度表达",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "vivid_full_days": {
+    "description": "鲜明记忆天数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "vivid_fuzzy_days": {
+    "description": "模糊印象天数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "fuzzy_impression_max_items": {
+    "description": "模糊印象最多条数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "no_recall_hint_enabled": {
+    "description": "无召回提示",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "decay_enabled": {
+    "description": "记忆衰减",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "decay_after_days": {
+    "description": "衰减起始天数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "decay_idle_days": {
+    "description": "闲置衰减天数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "decay_score_threshold_percent": {
+    "description": "衰减分数阈值（%）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "decay_max_importance_percent": {
+    "description": "重要度保护阈值（%）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "decay_fade_floor_percent": {
+    "description": "衰减下限（%）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "decay_archive_without_summary": {
+    "description": "无摘要直接归档",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "decay_summary_chars": {
+    "description": "衰减摘要字数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "decay_scan_limit": {
+    "description": "衰减扫描条数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "decay_interval_hours": {
+    "description": "衰减间隔（小时）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "backup_enabled": {
+    "description": "记忆备份",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "backup_retention_days": {
+    "description": "备份保留天数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "backup_max_total_mb": {
+    "description": "备份总大小上限（MB）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "retention_raw_event_days": {
+    "description": "原始事件保留天数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "retention_summarized_timeline_days": {
+    "description": "时间线保留天数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "retention_injection_log_days": {
+    "description": "注入日志保留天数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "wal_checkpoint_interval_seconds": {
+    "description": "WAL checkpoint 间隔（秒）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "reinforcement_heat_decay_enabled": {
+    "description": "强化热衰减",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "reinforcement_heat_half_life_days": {
+    "description": "强化半衰期（天）",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "memory_tools_enabled": {
+    "description": "记忆工具总开关",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "tool_remember_enabled": {
+    "description": "工具 remember",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "tool_recall_enabled": {
+    "description": "工具 recall",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "tool_notes_enabled": {
+    "description": "工具 notes",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "tool_people_enabled": {
+    "description": "工具 people",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "tool_reconstruction_enabled": {
+    "description": "工具 reconstruction",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "allow_group_remember": {
+    "description": "允许群聊写记忆",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "memory_rebuild_enabled": {
+    "description": "重建命令开关",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "portrait_enabled": {
+    "description": "用户画像",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "portrait_min_evidence": {
+    "description": "画像最少证据",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "portrait_daily_success_limit": {
+    "description": "画像每日成功上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "portrait_daily_attempt_limit": {
+    "description": "画像每日尝试上限",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "portrait_update_window_start_hour": {
+    "description": "画像更新窗口开始",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "portrait_update_window_end_hour": {
+    "description": "画像更新窗口结束",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "portrait_usage_min_confidence": {
+    "description": "画像使用最低置信度",
+    "type": "float",
+    "hint": "",
+    "default": 0
+  },
+  "portrait_inferred_freshness_days": {
+    "description": "推断新鲜度天数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "history_import_enabled": {
+    "description": "历史导入",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "history_import_private_only": {
+    "description": "历史导入仅私聊",
+    "type": "bool",
+    "hint": "",
+    "default": true
+  },
+  "history_import_max_sessions": {
+    "description": "历史导入最大会话数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "knowledge_graph_enabled": {
+    "description": "知识图谱（实验）",
+    "type": "bool",
+    "hint": "",
+    "default": false
+  },
+  "knowledge_graph_max_nodes": {
+    "description": "知识图谱最大节点",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "knowledge_graph_inject_limit": {
+    "description": "知识图谱注入条数",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
   "__group__F. 注入与编排": {
     "description": "═══ F. 注入与编排 ═══",
     "type": "string",
     "hint": "",
     "default": "",
     "invisible": true
+  },
+  "inject_persona_block_tokens": {
+    "description": "人物卡/画像注入预算",
+    "type": "int",
+    "hint": "",
+    "default": 0
+  },
+  "inject_cross_session_block_tokens": {
+    "description": "跨会话近况注入预算",
+    "type": "int",
+    "hint": "",
+    "default": 0
   },
   "inject_enabled": {
     "description": "启用状态注入",

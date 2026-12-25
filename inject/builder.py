@@ -33,6 +33,17 @@ PREAMBLE = "（以下是你此刻的实时状态与感受，请自然地体现�
 
 ACTIVITY_BUDGET = {"low": 150, "medium": 300, "full": 600}
 
+# 记忆块的裁剪优先级（数值越小越重要）；与 docs/M2_MEMORY.md §3.6 的槽位顺序一致。
+MEMORY_PRIORITY = {
+    "memory_core": 4,
+    "memory_persona": 5,
+    "memory_relevant": 6,
+    "memory_open_loop": 7,
+    "memory_recent": 8,
+    "memory_cross_session": 9,
+    "memory_kg": 11,
+}
+
 
 @dataclass
 class InjectContext:
@@ -42,6 +53,8 @@ class InjectContext:
     user_text: str = ""
     is_group: bool = False
     now: int = 0
+    # 记忆块：(name, header, text, budget_tokens, priority)；由 MemoryInjector 提供
+    memory_blocks: list[tuple[str, str, str, int, int]] = field(default_factory=list)
 
 
 @dataclass
@@ -180,7 +193,7 @@ class InjectBuilder:
                     "你与对方",
                     "\n".join(rel_parts),
                     max(60, self.config.get_int("inject_relationship_block_tokens", 150)),
-                    4,
+                    10,
                 )
             )
 
@@ -188,12 +201,26 @@ class InjectBuilder:
         if ctx.is_group:
             group_text = self.group_style.describe(ctx.role_id, "group", ctx.user_text)
             if group_text:
-                specs.append(("group", "群聊氛围", group_text, 200, 5))
+                specs.append(("group", "群聊氛围", group_text, 200, 11))
 
         # 6. 对方状态
         input_text = self.input_state.describe(ctx.umo, ts)
         if input_text:
-            specs.append(("input", "对方状态", input_text, 100, 6))
+            specs.append(("input", "对方状态", input_text, 100, 12))
+
+        # 7. 记忆块（M2）：按固定槽位优先级插入，覆盖注入器给的低优先级
+        for name, header, text, budget, priority in ctx.memory_blocks or []:
+            if not str(text or "").strip():
+                continue
+            specs.append(
+                (
+                    str(name),
+                    str(header),
+                    str(text),
+                    max(20, int(budget or 0)),
+                    MEMORY_PRIORITY.get(str(name), int(priority or 8)),
+                )
+            )
 
         return specs
 

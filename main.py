@@ -43,6 +43,7 @@ except Exception:  # 独立测试环境：提供最小桩
 
     class _FilterStub:  # type: ignore
         EventMessageType = type("EventMessageType", (), {"ALL": 0})
+        PermissionType = type("PermissionType", (), {"ADMIN": 0, "MEMBER": 1})
 
         @staticmethod
         def event_message_type(*args: Any, **kwargs: Any):
@@ -72,6 +73,27 @@ except Exception:  # 独立测试环境：提供最小桩
 
             return deco
 
+        @staticmethod
+        def after_message_sent(*args: Any, **kwargs: Any):
+            def deco(fn):
+                return fn
+
+            return deco
+
+        @staticmethod
+        def llm_tool(*args: Any, **kwargs: Any):
+            def deco(fn):
+                return fn
+
+            return deco
+
+        @staticmethod
+        def permission_type(*args: Any, **kwargs: Any):
+            def deco(fn):
+                return fn
+
+            return deco
+
     filter = _FilterStub()  # type: ignore
 
 import sys
@@ -84,6 +106,7 @@ try:
     from .core.db import Database
     from .core.provider import Provider
     from .inject.builder import InjectBuilder, InjectContext
+    from .memory.service import MemoryService
     from .migrations.lili_import import LiliImporter
     from .roleplay.body import BodyManager
     from .roleplay.group_style import GroupStyleManager
@@ -107,6 +130,7 @@ except ImportError:  # 以顶层模块方式导入（单测直接 import main）
     from astrbot_plugin_humanoid_companion.core.db import Database  # type: ignore
     from astrbot_plugin_humanoid_companion.core.provider import Provider  # type: ignore
     from astrbot_plugin_humanoid_companion.inject.builder import InjectBuilder, InjectContext  # type: ignore
+    from astrbot_plugin_humanoid_companion.memory.service import MemoryService  # type: ignore
     from astrbot_plugin_humanoid_companion.migrations.lili_import import LiliImporter  # type: ignore
     from astrbot_plugin_humanoid_companion.roleplay.body import BodyManager  # type: ignore
     from astrbot_plugin_humanoid_companion.roleplay.group_style import GroupStyleManager  # type: ignore
@@ -209,6 +233,89 @@ def _response_text(resp: Any) -> str:
         return ""
 
 
+def _sender_name(event: Any) -> str:
+    fn = getattr(event, "get_sender_name", None)
+    if callable(fn):
+        try:
+            name = fn()
+            if name:
+                return str(name)
+        except Exception:
+            pass
+    try:
+        return str(event.message_obj.sender.nickname or "")
+    except Exception:
+        return ""
+
+
+def _msg_id(event: Any) -> str:
+    try:
+        mid = event.message_obj.message_id
+        return str(mid) if mid is not None else ""
+    except Exception:
+        return ""
+
+
+def _self_id(event: Any) -> str:
+    fn = getattr(event, "get_self_id", None)
+    if callable(fn):
+        try:
+            return str(fn() or "")
+        except Exception:
+            pass
+    return ""
+
+
+def _components(event: Any) -> list[Any]:
+    try:
+        fn = getattr(event, "get_messages", None)
+        if callable(fn):
+            return list(fn() or [])
+    except Exception:
+        pass
+    try:
+        msg = event.message_obj.message
+        return list(msg or [])
+    except Exception:
+        return []
+
+
+def _at_bot(event: Any) -> bool:
+    """群聊中是否主动 @ 了机器人（或唤醒词触发）。"""
+    try:
+        if getattr(event, "is_at_or_wake_command", False):
+            return True
+    except Exception:
+        pass
+    self_id = _self_id(event)
+    if not self_id:
+        return False
+    for comp in _components(event):
+        if getattr(comp, "type", "") == "At" and str(getattr(comp, "qq", "")) == self_id:
+            return True
+    return False
+
+
+def _mentioned_ids(event: Any) -> list[str]:
+    """本轮消息里被 @ 的其他用户 id（不含机器人自己）。"""
+    self_id = _self_id(event)
+    out: list[str] = []
+    for comp in _components(event):
+        if getattr(comp, "type", "") != "At":
+            continue
+        qq = str(getattr(comp, "qq", "") or "")
+        if qq and qq != self_id and qq not in out:
+            out.append(qq)
+    return out
+
+
+def _is_reply(event: Any) -> bool:
+    for comp in _components(event):
+        if getattr(comp, "type", "") == "Reply" or type(comp).__name__ == "Reply":
+            return True
+    return False
+
+
 class HumanoidCompanionPlugin(Star):
     """拟人陪伴插件主类。"""
 
@@ -239,7 +346,7 @@ class HumanoidCompanionPlugin(Star):
         try:
             self._build(config)
             self._ready = True
-            logger.info("[%s] 已加载（M1）：数据目录 %s", PLUGIN_NAME, self.data_dir)
+            logger.info("[%s] 已加载（M2）：数据目录 %s", PLUGIN_NAME, self.data_dir)
         except Exception as exc:  # 初始化失败不抛出，插件保持可查看错误
             self._error = f"{type(exc).__name__}: {exc}"
             logger.error("[%s] 初始化失败：%s", PLUGIN_NAME, self._error, exc_info=True)
@@ -249,6 +356,7 @@ class HumanoidCompanionPlugin(Star):
             self.db = None  # type: ignore[assignment]
             self.persona = Persona(self.config)
             self.provider = Provider(self.config, None, context)
+            self.memory = None
             self.commands = CompanionCommands(self)
 
     # ------------------------------------------------------------------ 组装
@@ -300,6 +408,14 @@ class HumanoidCompanionPlugin(Star):
             self.input_state,
         )
         self.importer = LiliImporter(self.config, self.db, self.clock, data_root=self._data_root_for_migration())
+        self.memory = MemoryService(
+            self.config,
+            self.db,
+            self.clock,
+            provider=self.provider,
+            context=self.context,
+            data_dir=self.data_dir,
+        )
         self.commands = CompanionCommands(self)
 
     def _data_root_for_migration(self) -> Path | None:
@@ -364,6 +480,32 @@ class HumanoidCompanionPlugin(Star):
         self._ready = False
 
     # ------------------------------------------------------------------ 消息观察
+    async def _capture_memory(self, event: Any, role_id: str, umo: str, uid: str, text: str, is_group: bool, now: int) -> None:
+        """把用户消息写入记忆事件表（同一事件只捕获一次）。"""
+        if self.memory is None or _extra(event, "_hc_mem_captured", False):
+            return
+        try:
+            bot_name = self.config.get_str("bot_name", "")
+            await self.memory.capture_user(
+                role_id,
+                umo,
+                uid,
+                text,
+                is_group=is_group,
+                sender_name=_sender_name(event),
+                msg_id=_msg_id(event),
+                at_bot=_at_bot(event),
+                is_reply=_is_reply(event),
+                flags={
+                    "mentioned_ids": _mentioned_ids(event),
+                    "bot_names": [bot_name] if bot_name else [],
+                },
+                now=now,
+            )
+            _set_extra(event, "_hc_mem_captured", True)
+        except Exception as exc:
+            logger.debug("记忆捕获失败: %s", exc)
+
     @filter.event_message_type(filter.EventMessageType.ALL, priority=100)
     async def observe_message(self, event: Any) -> None:
         """被动观察：群聊黑话/表达、输入状态（不打断消息，不触发回复）。"""
@@ -384,6 +526,7 @@ class HumanoidCompanionPlugin(Star):
                 self.group_style.observe(role_id, "group", text, now)
             if self.config.get_bool("input_state_enabled", True):
                 self.input_state.observe(umo, text, now)
+            await self._capture_memory(event, role_id, umo, uid, text, is_group, now)
             # 标记已观察，on_llm_response 不再重复计数
             _set_extra(event, "_hc_observed", True)
             _set_extra(event, "_hc_meta", {"umo": umo, "uid": uid, "role_id": role_id, "is_group": is_group})
@@ -428,6 +571,36 @@ class HumanoidCompanionPlugin(Star):
                 else:
                     self._spawn(self.updater.maybe_schedule(role_id, umo, now))
 
+            await self._capture_memory(event, role_id, umo, uid, text, is_group, now)
+
+            memory_blocks: list[tuple[str, str, str, int, int]] = []
+            memory_meta: dict[str, Any] = {}
+            if self.memory is not None:
+                try:
+                    bot_name = self.config.get_str("bot_name", "")
+                    mem_inj = await self.memory.build_injection(
+                        role_id,
+                        umo,
+                        uid,
+                        text,
+                        is_group=is_group,
+                        at_bot=_at_bot(event),
+                        is_reply=_is_reply(event),
+                        mentioned_ids=_mentioned_ids(event),
+                        bot_names=[bot_name] if bot_name else [],
+                        now=now,
+                    )
+                    memory_blocks = mem_inj.to_tuples()
+                    memory_meta = {
+                        "blocks": [b.name for b in mem_inj.blocks],
+                        "tokens": mem_inj.tokens,
+                        "dropped": list(mem_inj.dropped),
+                        "disclosure": bool(mem_inj.disclosure),
+                    }
+                    _set_extra(event, "_hc_memory_meta", memory_meta)
+                except Exception as exc:
+                    logger.debug("记忆注入构建失败: %s", exc)
+
             ctx = InjectContext(
                 umo=umo,
                 role_id=role_id,
@@ -435,6 +608,7 @@ class HumanoidCompanionPlugin(Star):
                 user_text=text,
                 is_group=is_group,
                 now=now,
+                memory_blocks=memory_blocks,
             )
             res = self.builder.apply(req, ctx)
             _set_extra(
@@ -486,12 +660,155 @@ class HumanoidCompanionPlugin(Star):
             )
             _set_extra(event, "_hc_turn_deltas", turn.deltas)
 
+            # 记忆：记录 bot 回复，并后台执行总结/蒸馏/人物卡/维护
+            if self.memory is not None:
+                try:
+                    await self.memory.capture_bot(role_id, umo, bot_text, is_group=is_group, now=self.clock.ts())
+                    _set_extra(event, "_hc_mem_bot_captured", True)
+                except Exception as exc:
+                    logger.debug("bot 回复记忆捕获失败: %s", exc)
+                self._spawn(self.memory.after_turn(role_id, umo, is_group=is_group))
+
             # 周期任务（后台执行，不阻塞回复发送）
             self._spawn(self.updater.maybe_reflect(role_id, umo))
             if self.config.get_bool("life_enabled", True) and self.config.get_bool("schedule_enabled", True):
                 self._spawn(self.updater.maybe_schedule(role_id, umo))
         except Exception as exc:
             logger.warning("[%s] 回合结算失败（已忽略）：%s", PLUGIN_NAME, exc)
+
+    # ------------------------------------------------------------------ 主动消息写回
+    @filter.after_message_sent(priority=-10)
+    async def after_message_sent(self, event: Any) -> None:
+        """消息发送后：若为主动消息（M3）则补记记忆事件。"""
+        if self._error or not self._ready or self.db is None or self.memory is None:
+            return
+        try:
+            if not self.config.get_bool("enabled", True):
+                return
+            if not _extra(event, "_hc_proactive", False):
+                return
+            if _extra(event, "_hc_mem_bot_captured", False):
+                return
+            umo = _umo(event)
+            uid = _sender_id(event)
+            if not umo:
+                return
+            text = ""
+            try:
+                res = event.get_result()
+                if res is not None:
+                    text = str(res.get_plain_text() or "")
+            except Exception:
+                text = ""
+            text = (text or _user_text(event)).strip()
+            if not text:
+                return
+            role_id = self.config.role_for(uid)
+            is_group = _is_group(event)
+            await self.memory.capture_bot(role_id, umo, text, is_group=is_group, now=self.clock.ts())
+            _set_extra(event, "_hc_mem_bot_captured", True)
+        except Exception as exc:
+            logger.debug("主动消息记忆写回失败: %s", exc)
+
+    # ------------------------------------------------------------------ 记忆工具
+    def _tool_ctx(self, event: Any) -> tuple[str, str, str, str, bool]:
+        umo = _umo(event)
+        uid = _sender_id(event)
+        text = _user_text(event)
+        role_id = self.config.role_for(uid)
+        return umo, uid, text, role_id, _is_group(event)
+
+    @filter.llm_tool(name="memory_search")
+    async def tool_memory_search(self, event: Any, query: str = "") -> str:
+        """按关键词搜索记忆（仅在需要回忆对方之前说过的话时使用）。
+
+        Args:
+            query(string): 要搜索的关键词或问题
+        """
+        if self._error or not self._ready or self.memory is None:
+            return ""
+        try:
+            if not self.memory.tools.enabled() or not self.config.get_bool("tool_search_enabled", True):
+                return ""
+            umo, uid, _text, _role, _grp = self._tool_ctx(event)
+            return await self.memory.tools.recall(umo, uid, query)
+        except Exception as exc:
+            logger.debug("memory_search 工具失败: %s", exc)
+            return ""
+
+    @filter.llm_tool(name="memory_remember")
+    async def tool_memory_remember(self, event: Any, content: str = "", about: str = "user") -> str:
+        """把一条值得长期记住的信息写入记忆。
+
+        Args:
+            content(string): 要记住的内容
+            about(string): 关于谁：user（对方）/bot（你自己）/global（通用）
+        """
+        if self._error or not self._ready or self.memory is None:
+            return ""
+        try:
+            if not self.memory.tools.enabled() or not self.config.get_bool("tool_remember_enabled", True):
+                return ""
+            umo, uid, _text, _role, _grp = self._tool_ctx(event)
+            return self.memory.tools.remember(umo, uid, content, about=about)
+        except Exception as exc:
+            logger.debug("memory_remember 工具失败: %s", exc)
+            return ""
+
+    @filter.llm_tool(name="memory_note")
+    async def tool_memory_note(self, event: Any, status: str = "open") -> str:
+        """查看未完成的话题/承诺（open 或 all）。
+
+        Args:
+            status(string): open（未完成）或 all（全部）
+        """
+        if self._error or not self._ready or self.memory is None:
+            return ""
+        try:
+            if not self.memory.tools.enabled() or not self.config.get_bool("tool_note_enabled", True):
+                return ""
+            umo, uid, _text, _role, _grp = self._tool_ctx(event)
+            return self.memory.tools.notes(umo, uid, status=status)
+        except Exception as exc:
+            logger.debug("memory_note 工具失败: %s", exc)
+            return ""
+
+    @filter.llm_tool(name="memory_people")
+    async def tool_memory_people(self, event: Any, limit: int = 8) -> str:
+        """查看当前会话里你记得的人（人物卡）。
+
+        Args:
+            limit(number): 最多返回几个人
+        """
+        if self._error or not self._ready or self.memory is None:
+            return ""
+        try:
+            if not self.memory.tools.enabled() or not self.config.get_bool("tool_people_enabled", True):
+                return ""
+            umo, uid, _text, _role, _grp = self._tool_ctx(event)
+            return self.memory.tools.people(umo, uid, limit=int(limit or 8))
+        except Exception as exc:
+            logger.debug("memory_people 工具失败: %s", exc)
+            return ""
+
+    @filter.llm_tool(name="memory_reconstruction")
+    async def tool_memory_reconstruction(self, event: Any, query: str = "", limit: int = 6) -> str:
+        """按时间线重建一段过去对话的记忆（默认关闭）。
+
+        Args:
+            query(string): 想回忆的主题
+            limit(number): 最多返回几条
+        """
+        if self._error or not self._ready or self.memory is None:
+            return ""
+        try:
+            if not self.memory.tools.enabled() or not self.config.get_bool("tool_reconstruction_enabled", False):
+                return ""
+            umo, uid, _text, _role, _grp = self._tool_ctx(event)
+            return self.memory.tools.reconstruction(umo, uid, query=query, limit=int(limit or 6))
+        except Exception as exc:
+            logger.debug("memory_reconstruction 工具失败: %s", exc)
+            return ""
 
     # ------------------------------------------------------------------ 命令
     @filter.command("companion", alias={"伴侣"})

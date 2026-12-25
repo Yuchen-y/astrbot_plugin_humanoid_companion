@@ -29,6 +29,16 @@ HELP_TEXT = """【伴侣插件命令】
 /companion export              导出配置与统计（管理员）
 /companion backup              备份数据库（管理员）
 /companion config export|import|reset|preset <名称>（管理员）
+/companion memory search <关键词>  搜索记忆（管理员；群聊不显示正文）
+/companion memory list [N]     最近记忆（管理员）
+/companion memory explain <id> 解释某条记忆的可见性与来源（管理员）
+/companion memory stats        记忆统计
+/companion memory core [add|del|pin]  核心记忆管理（管理员）
+/companion memory forget <id>  删除一条记忆（管理员）
+/companion memory import-history [--dry-run]  导入宿主历史会话（管理员）
+/companion memory decay [--dry-run]  记忆衰减与归档（管理员）
+/companion memory backup       备份记忆数据库（管理员）
+/companion memory kg [list|add <主语> <关系> <宾语>|clear]  知识图谱（默认关；管理员）
 /companion help                本帮助"""
 
 STATE_FIELDS = {
@@ -160,6 +170,8 @@ class CompanionCommands:
                 return self.cmd_backup(event)
             if cmd == "config":
                 return self.cmd_config(event, rest)
+            if cmd == "memory":
+                return await self.cmd_memory(event, rest)
             return f"未知子命令：{cmd}\n\n{HELP_TEXT}"
         except Exception as exc:
             logger.warning("命令执行失败 %s: %s", cmd, exc, exc_info=True)
@@ -442,3 +454,216 @@ class CompanionCommands:
             self.plugin.reload_persona()
             return f"已应用预设 {name}。" if ok else f"未知预设：{name}"
         return "用法：/companion config export|import <json>|reset|preset <名称>"
+
+    # ------------------------------------------------------------------ memory
+    async def cmd_memory(self, event: Any, rest: list[str]) -> str:
+        memory = getattr(self.plugin, "memory", None)
+        if memory is None:
+            return "记忆模块未初始化。"
+        if not memory.enabled():
+            return "记忆模块未启用（memory_enabled=false）。"
+        sub = (rest[0].lower() if rest else "stats")
+        args = rest[1:]
+        umo = _umo(event)
+        uid = _sender_id(event)
+        is_group = _is_group(event)
+        role_id = self.config.role_for(uid)
+
+        if sub in ("stats", "status", "统计"):
+            data = memory.stats(role_id)
+            lines = ["【记忆统计】"]
+            for key in ("memories", "events", "summaries", "core_blocks", "persona_cards", "open_loops", "sessions"):
+                if key in data:
+                    lines.append(f"{key}：{data[key]}")
+            flags = data.get("flags") or {}
+            lines.append(
+                "开关：记忆 %s · 跨群 %s · 群私互通 %s · 披露 %s · 跨平台 %s"
+                % (
+                    "开" if flags.get("memory_enabled") else "关",
+                    "开" if flags.get("cross_group") else "关",
+                    "开" if flags.get("cross_private_group") else "关",
+                    "开" if flags.get("disclosure") else "关",
+                    "开" if flags.get("cross_platform") else "关",
+                )
+            )
+            return "\n".join(lines)
+
+        if sub in ("search", "查", "搜索"):
+            if not self._is_admin(event):
+                return "没有权限：memory search 需要管理员。"
+            query = " ".join(args).strip()
+            if not query:
+                return "用法：/companion memory search <关键词>"
+            res = await memory.search(role_id, query, umo=umo, user_id=uid)
+            hits = res.get("hits") or []
+            lines = [f"【记忆搜索】{query}（{len(hits)} 条，模式 {res.get('mode', '')}）"]
+            for h in hits[:10]:
+                if is_group:
+                    lines.append(f"#{h.get('memory_id')} [{h.get('audience')}] 分数 {h.get('score')}")
+                else:
+                    content = truncate(str(h.get("content") or ""), 120)
+                    lines.append(f"#{h.get('memory_id')} [{h.get('audience')}] 分数 {h.get('score')}：{content}")
+            if not hits:
+                lines.append("（没有命中）")
+            return "\n".join(lines)
+
+        if sub in ("list", "ls", "列表"):
+            if not self._is_admin(event):
+                return "没有权限：memory list 需要管理员。"
+            limit = 10
+            if args:
+                try:
+                    limit = max(1, min(50, int(args[0])))
+                except Exception:
+                    limit = 10
+            rows = memory.recent(role_id, limit=limit)
+            lines = [f"【最近记忆】{len(rows)} 条"]
+            for r in rows:
+                if is_group:
+                    lines.append(f"#{r['id']} [{r['audience']}/{r['kind']}] 重要度 {r['importance']:.2f}")
+                else:
+                    lines.append(
+                        f"#{r['id']} [{r['audience']}/{r['kind']}] 重要度 {r['importance']:.2f}：{truncate(str(r['content']), 100)}"
+                    )
+            if not rows:
+                lines.append("（暂无记忆）")
+            return "\n".join(lines)
+
+        if sub in ("explain", "解释"):
+            if not self._is_admin(event):
+                return "没有权限：memory explain 需要管理员。"
+            if not args or not args[0].isdigit():
+                return "用法：/companion memory explain <记忆ID>"
+            info = memory.explain(role_id, int(args[0]), umo=umo, user_id=uid)
+            if not info.get("ok"):
+                return f"未找到记忆 #{args[0]}。"
+            lines = [
+                f"【记忆解释】#{info['id']}",
+                f"可见性：{'可见' if info['allowed'] else '不可见'}（{info['reason']}）",
+                f"受众：{info['audience']} · 敏感度：{info['sensitivity']} · 跨场景安全：{info['cross_scene_safe']}",
+                f"来源：{info['origin_channel']} / {info['origin_peer_id']} · 合并次数：{info['merged_count']}",
+            ]
+            if not is_group:
+                lines.append("内容：" + truncate(str(info.get("content") or ""), 200))
+            return "\n".join(lines)
+
+        if sub in ("core", "核心"):
+            if not self._is_admin(event):
+                return "没有权限：memory core 需要管理员。"
+            action = (args[0].lower() if args else "list")
+            if action in ("list", "ls"):
+                blocks = memory.store.list_core_blocks(role_id)
+                lines = [f"【核心记忆】{len(blocks)} 块"]
+                for b in blocks:
+                    lines.append(
+                        f"#{b['id']} [{b['label']}] {truncate(str(b['content']), 120)}（salience {float(b['salience'] or 0):.2f}）"
+                    )
+                if not blocks:
+                    lines.append("（暂无核心记忆）")
+                return "\n".join(lines)
+            if action in ("add", "添加"):
+                if len(args) < 2:
+                    return "用法：/companion memory core add <内容>"
+                content = " ".join(args[1:]).strip()
+                if not content:
+                    return "内容不能为空。"
+                bid = memory.store.upsert_core_block(role_id, label="user", content=content, salience=0.8, pinned=True)
+                return f"已添加核心记忆 #{bid}。"
+            if action in ("del", "delete", "删除"):
+                if len(args) < 2 or not args[1].isdigit():
+                    return "用法：/companion memory core del <ID>"
+                memory.store.delete_core_block(int(args[1]))
+                return f"已删除核心记忆 #{args[1]}。"
+            if action in ("pin", "置顶"):
+                if len(args) < 2 or not args[1].isdigit():
+                    return "用法：/companion memory core pin <ID>"
+                memory.store.set_core_block_pin(int(args[1]), True)
+                return f"已置顶核心记忆 #{args[1]}。"
+            return "用法：/companion memory core [list|add <内容>|del <ID>|pin <ID>]"
+
+        if sub in ("forget", "del", "delete", "删除"):
+            if not self._is_admin(event):
+                return "没有权限：memory forget 需要管理员。"
+            if not args or not args[0].isdigit():
+                return "用法：/companion memory forget <记忆ID>"
+            ok = memory.forget(role_id, int(args[0]))
+            return f"已删除记忆 #{args[0]}。" if ok else f"未找到记忆 #{args[0]}。"
+
+        if sub in ("import-history", "import", "导入历史"):
+            if not self._is_admin(event):
+                return "没有权限：memory import-history 需要管理员。"
+            dry = "--dry-run" in args or "预演" in args
+            res = await memory.history.run(role_id, dry_run=dry, umo=umo)
+            if not res.get("ok"):
+                return f"历史导入未完成：{res.get('reason', '')} {res.get('detail', '')}".strip()
+            lines = [
+                f"历史导入{'（预演）' if dry else ''}：会话 {res.get('sessions', 0)} 个，事件 {res.get('events', 0)} 条，跳过 {res.get('skipped', 0)} 条"
+            ]
+            for err in (res.get("errors") or [])[:5]:
+                lines.append(f"错误：{err}")
+            return "\n".join(lines)
+
+        if sub in ("decay", "维护"):
+            if not self._is_admin(event):
+                return "没有权限：memory decay 需要管理员。"
+            dry = "--dry-run" in args or "预演" in args
+            res = memory.maintenance.decay(role_id, dry_run=dry)
+            return (
+                f"记忆维护{'（预演）' if dry else ''}：扫描 {res.get('scanned', 0)} 条，"
+                f"降权 {res.get('faded', 0)} 条，归档 {res.get('archived', 0)} 条"
+            )
+
+        if sub in ("backup", "备份"):
+            if not self._is_admin(event):
+                return "没有权限：memory backup 需要管理员。"
+            res = memory.maintenance.backup(force=True)
+            path = res.get("path") if isinstance(res, dict) else None
+            if not path:
+                return f"备份未执行：{res.get('reason', '') if isinstance(res, dict) else res}"
+            return f"已备份记忆数据库：{path}"
+
+        if sub in ("kg", "知识图谱"):
+            kg = getattr(memory, "kg", None)
+            if kg is None:
+                return "知识图谱模块未初始化。"
+            if not kg.enabled():
+                return "知识图谱未启用（knowledge_graph_enabled=false）。"
+            action = (args[0].lower() if args else "list")
+            if action in ("list", "ls"):
+                if not self._is_admin(event):
+                    return "没有权限：memory kg list 需要管理员。"
+                rows = kg.edges(role_id, limit=20)
+                lines = [f"【知识图谱】{len(rows)} 条边"]
+                for r in rows:
+                    lines.append(f"#{r['id']} {r['subject']} —{r['relation']}→ {r['object']}（权重 {float(r['weight'] or 0):.1f}）")
+                if not rows:
+                    lines.append("（暂无）")
+                return "\n".join(lines)
+            if action in ("add", "添加"):
+                if not self._is_admin(event):
+                    return "没有权限：memory kg add 需要管理员。"
+                if len(args) < 4:
+                    return "用法：/companion memory kg add <主语> <关系> <宾语>"
+                eid = kg.ingest(role_id, args[1], args[2], " ".join(args[3:]))
+                return f"已添加知识 #{eid}。" if eid else "添加失败。"
+            if action in ("clear", "清空"):
+                if not self._is_admin(event):
+                    return "没有权限：memory kg clear 需要管理员。"
+                return "已清空知识图谱。" if kg.clear(role_id) else "清空失败。"
+            return "用法：/companion memory kg [list|add <主语> <关系> <宾语>|clear]"
+
+        if sub in ("why", "诊断"):
+            last = self.db.get_meta(f"last_injection:{umo}")
+            lines = ["【记忆注入诊断】"]
+            if isinstance(last, dict):
+                names = [b.get("name") for b in last.get("blocks", []) if str(b.get("name", "")).startswith("memory")]
+                lines.append("记忆块：" + ("、".join(names) if names else "无"))
+                lines.append(f"总 tokens：{last.get('tokens', 0)}；丢弃：{'、'.join(last.get('dropped', [])) or '无'}")
+            else:
+                lines.append("暂无注入记录。")
+            return "\n".join(lines)
+
+        return (
+            "用法：/companion memory <stats|search|list|explain|core|forget|import-history|decay|backup|why>\n"
+            "示例：/companion memory search 生日；/companion memory list 20"
+        )
