@@ -1,6 +1,6 @@
 # astrbot_plugin_humanoid_companion（拟人陪伴）
 
-AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.9（M4 + 正式默认值 + 面板桥接修复 + 配置页中文说明与模型下拉 + 界面美化）**。
+AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.10（M4 + 正式默认值 + 面板桥接修复 + 配置页中文说明与模型下拉 + 界面美化 + 面板备份/导入按钮）**。
 
 > 设计文档：[docs/DESIGN.md](docs/DESIGN.md)；记忆方案：[docs/M2_MEMORY.md](docs/M2_MEMORY.md)；主动消息：[docs/M3_PROACTIVE.md](docs/M3_PROACTIVE.md)；面板与桥接：[docs/M4_PANEL_BRIDGE.md](docs/M4_PANEL_BRIDGE.md)；变更记录：[CHANGELOG.md](CHANGELOG.md)
 
@@ -16,7 +16,8 @@ AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪
 | 修复 | `1.0.0-beta.6` | Web 面板视图等待宿主桥接 SDK 就绪（`type="module"` + 轮询 + `bridge.ready()`） | ⚠️ 已被 beta.7 取代 |
 | 修复 | `1.0.0-beta.7` | 移除脚本内误写的 body 结束标签（宿主注入 bridge 标签时会插进 `<script>` 内导致整页 JS 变文本）；面板恢复正常渲染与配置 | ✅ 已完成 |
 | 优化 | `1.0.0-beta.8` | 配置页键名后显示中文说明（可搜中文）；模型/供应商配置改为 AstrBot 已接入模型的下拉选择（未接入时回退输入） | ✅ 已完成 |
-| 优化 | `1.0.0-beta.9` | Web 面板整体美化；模型下拉默认项改为「未选择」（实际调用跟随 AstrBot 当前对话模型）；Embedding / Rerank 模型说明；未接入的模型类型也保留下拉框 | ✅ 当前 |
+| 优化 | `1.0.0-beta.9` | Web 面板整体美化；模型下拉默认项改为「未选择」（实际调用跟随 AstrBot 当前对话模型）；Embedding / Rerank 模型说明；未接入的模型类型也保留下拉框 | ✅ 已完成 |
+| 优化 | `1.0.0-beta.10` | 「迁移与备份」页签新增「立即备份」与「导入 JSON…」按钮（支持仅预演）；README 移除 lili_state 迁移章节（数据已迁移完成） | ✅ 当前 |
 
 M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/companion export|import|bridge`、`/companion memory export`、AstrBot 插件页「拟人陪伴面板」可用）；M1–M4 全部完成。`1.0.0-beta.5` 按 `docs/DEFAULTS_REVIEW.md` 的推荐值统一设置全部 518 项默认值（`SCHEMA_DEFAULTS_FILLED = True`）。
 
@@ -113,7 +114,7 @@ M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/co
 | `/companion state`、`state set <字段> <值>` | 查看/设置关系数值（affinity、trust、mood、lewdness、depravity、energy 等） |
 | `/companion schedule` | 今日日程与当前/下一时段 |
 | `/companion persona show`、`persona edit <字段> <内容>`、`persona reload` | 查看/修改/重载角色卡 |
-| `/companion import-lili [--dry-run]` | 从 lili_state 迁移配置与状态（见下） |
+| `/companion import-lili [--dry-run]` | 从 lili_state 迁移配置与状态（幂等；重复执行不会覆盖已迁移项） |
 | `/companion self-check` | 自检：配置校验、数据库完整性、插件就绪状态 |
 | `/companion export [--redact]`、`backup` | 导出配置/记忆/统计 JSON（`--redact` 脱敏）、备份数据库 |
 | `/companion import <文件\|JSON> [--dry-run]` | 导入配置与记忆（管理员；导入前自动备份） |
@@ -135,14 +136,6 @@ M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/co
 | `/companion debug on\|off` | 切换注入/主动消息调试日志（管理员） |
 
 群聊中修改类命令需要管理员权限（`admin_ids` 非空时按名单；否则按 AstrBot 管理员；私聊默认视为管理员）。
-
-## 从 lili_state 迁移
-
-1. 先执行 `/companion import-lili --dry-run` 查看将迁移的配置项与数量（不写库、不改配置）。
-2. 执行 `/companion import-lili`：迁移角色卡字段（同名 11 项 + `reply_rules`）、初始数值/关键词/列表、私聊与群聊关系、`conversation_log` 事件（迁移前自动备份数据库）。
-3. 检查通过后停用 `astrbot_plugin_lili_state`（按约定迁移后停用；插件不会自动改 AstrBot 的插件列表）。
-4. 迁移是**幂等**的：已迁移的配置项/事件不会重复覆盖或写入；`lili_state` 中非空值写进本插件，布尔开关以 lili_state 的显式值为准，其余用户已显式设置过的配置不会被覆盖。
-5. 若 lili_state 数据默认位置找不到，可在配置 `lili_state_data_root` 指定其 `data` 目录。
 
 ## 记忆系统（M2）
 
@@ -214,7 +207,7 @@ M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/co
 
 完整说明：[docs/M4_PANEL_BRIDGE.md](docs/M4_PANEL_BRIDGE.md)。
 
-- **Web 面板**：`metadata.yaml` 声明 `views: panel`（`target: plugin_page`），页面 `views/panel/index.html`（概览 / 记忆 / 主动消息 / 配置 / 迁移与备份 / 自检）；`PanelService.register(context)` 注册 9 条 `/astrbot_plugin_humanoid_companion/panel/...` API；配置页敏感键打码、保存做类型转换；`panel_enabled=false` 时页面只显示提示。
+- **Web 面板**：`metadata.yaml` 声明 `views: panel`（`target: plugin_page`），页面 `views/panel/index.html`（概览 / 记忆 / 主动消息 / 配置 / 迁移与备份 / 自检）；`PanelService.register(context)` 注册 11 条 `/astrbot_plugin_humanoid_companion/panel/...` API（含 `/panel/backup` 立即备份、`/panel/import` 导入导出包）；「迁移与备份」页签有「立即备份」与「导入 JSON…」按钮（可选「仅预演」）；配置页敏感键打码、保存做类型转换；`panel_enabled=false` 时页面只显示提示。
 - **桥接 API**（`bridge_enabled=true`）：`plugin.bridge.get_state/get_relation/get_schedule/get_memories/add_memory/proactive_pause/proactive_resume/on_event/dispatch/list_methods`；其他插件用 `context.get_registered_star("astrbot_plugin_humanoid_companion").star_cls` 或 `web.bridge.get_plugin(context)` 取实例；失败返回 `{ok: false, error}`，不抛异常。
 - **外部 HTTP API**（`external_api_enabled=false` 默认关）：`/health`、`/state`、`/relation`、`/schedule`、`/memories`、`/remember`、`/proactive/pause|resume`；`external_api_token` 走 `Authorization: Bearer`；`external_api_port>0` 才监听（默认 `127.0.0.1`）。
 - **导出/导入**：`/companion export [--redact]`（`data_dir/exports/export_<ts>.json`，`schema=humanoid_companion.export.v1`）、`/companion import <文件|JSON> [--dry-run]`（导入前自动备份到 `backups/pre_import_<ts>.db`；配置 → 核心记忆 → 未完成话题 → 记忆，指纹幂等，脱敏条目跳过）、`/companion memory export [--redact|--full]`。
@@ -228,11 +221,11 @@ M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/co
 TZ=Asia/Shanghai python -m pytest tests/ -q
 ```
 
-当前：`224 passed`（`tests/test_core.py`、`tests/test_roleplay.py`、`tests/test_memory.py`、`tests/test_proactive.py`、`tests/test_panel_bridge.py`、`tests/test_integration.py`）。测试覆盖配置空默认/校验、时钟、数据库、去重与文本工具；角色卡/关系/情绪/身体/日程/心理层/主人/群聊风格/输入状态/更新器；记忆受众/可见性/披露/守卫/分类/存储/写入/总结/检索/注入/核心/人物卡/维护/历史导入/服务/知识图谱；主动消息冲动/校验/分条/闸门/候选/群状态/投递/引擎/wake 钩子/命令；桥接 API/面板/外部 HTTP API/导出导入/命令集成/初始化注册；注入构造器、插件钩子、命令组、lili_state 迁移、记忆钩子与命令。
+当前：`233 passed`（`tests/test_core.py`、`tests/test_roleplay.py`、`tests/test_memory.py`、`tests/test_proactive.py`、`tests/test_panel_bridge.py`、`tests/test_integration.py`）。测试覆盖配置空默认/校验、时钟、数据库、去重与文本工具；角色卡/关系/情绪/身体/日程/心理层/主人/群聊风格/输入状态/更新器；记忆受众/可见性/披露/守卫/分类/存储/写入/总结/检索/注入/核心/人物卡/维护/历史导入/服务/知识图谱；主动消息冲动/校验/分条/闸门/候选/群状态/投递/引擎/wake 钩子/命令；桥接 API/面板（含备份/导入按钮）/外部 HTTP API/导出导入/命令集成/初始化注册；注入构造器、插件钩子、命令组、lili_state 迁移、记忆钩子与命令。
 
 ## 已知限制（M4）
 
-- 面板页面为单文件原生 JS（无构建步骤），仅覆盖 9 个面板接口；外部 HTTP API 无 TLS/限流，默认只监听 `127.0.0.1`。
+- 面板页面为单文件原生 JS（无构建步骤），仅覆盖 11 个面板接口；外部 HTTP API 无 TLS/限流，默认只监听 `127.0.0.1`。
 - 导入仅恢复配置/记忆/核心记忆/未完成话题，不恢复关系数值、日程、账本等运行时状态。
 - 未做真机 24h 观察（当前环境无真实 QQ/LLM 凭据）；面板与桥接在本地测试与 AstrBot 配置对象上验证。
 - 主动消息 `wake` 模式依赖宿主 `wake_main_agent`（AstrBot 4.30.4 已实测）；低版本可改 `generate_mode="direct"`。

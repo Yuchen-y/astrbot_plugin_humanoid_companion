@@ -276,6 +276,11 @@
   .notice.warn { border-color: color-mix(in srgb, var(--warn) 42%, var(--line)); background: color-mix(in srgb, var(--warn) 9%, transparent); color: var(--warn); }
   .notice.err { border-color: color-mix(in srgb, var(--err) 42%, var(--line)); background: color-mix(in srgb, var(--err) 9%, transparent); color: var(--err); }
   .notice.info { border-color: color-mix(in srgb, var(--info) 42%, var(--line)); background: color-mix(in srgb, var(--info) 9%, transparent); color: var(--info); }
+  .notice.ok { border-color: color-mix(in srgb, var(--ok) 42%, var(--line)); background: color-mix(in srgb, var(--ok) 9%, transparent); color: var(--ok); }
+  label.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); cursor: pointer; user-select: none; }
+  label.chk input { width: auto; margin: 0; }
+  .btn-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .btn-row .spacer { flex: 1; }
   .spinner {
     width: 15px; height: 15px; border-radius: 50%;
     border: 2px solid var(--line2); border-top-color: var(--accent);
@@ -392,6 +397,15 @@
   <section id="tab-transfer">
     <div class="card">
       <h2>导出与备份</h2>
+      <div class="btn-row">
+        <button class="primary" id="tr-backup">立即备份</button>
+        <button class="ghost" id="tr-import">导入 JSON…</button>
+        <input type="file" id="tr-file" accept=".json,application/json" style="display:none" />
+        <label class="chk"><input type="checkbox" id="tr-dry" /> 仅预演（不写入）</label>
+        <span class="spacer"></span>
+        <span class="faint" id="tr-msg"></span>
+      </div>
+      <div id="tr-result"></div>
       <div id="transfer-body" class="muted"><span class="spinner"></span>加载中…</div>
     </div>
   </section>
@@ -742,6 +756,76 @@
   }
 
   // ── 迁移与备份 ──
+  function importResultHtml(res) {
+    if (!res) return "";
+    const errs = (res.errors || []).map((e) => esc(e));
+    const ok = res.ok !== false && !errs.length;
+    const parts = [
+      "配置 " + (res.config || 0) + " 项",
+      "核心记忆 " + (res.core_blocks || 0),
+      "未完成话题 " + (res.open_loops || 0),
+      "记忆 " + (res.memories || 0),
+      "跳过 " + (res.skipped || 0),
+    ];
+    return '<div class="notice ' + (ok ? "ok" : "err") + '"><div>' +
+      (res.dry_run ? "导入预演（未写入）：" : "导入完成：") + esc(parts.join(" · ")) +
+      (res.backup ? '<br>导入前备份：<span class="mono">' + esc(res.backup) + "</span>" : "") +
+      (errs.length ? "<br>错误：" + errs.join("；") : "") +
+      "</div></div>";
+  }
+  async function doBackup() {
+    const btn = $("tr-backup");
+    btn.disabled = true;
+    $("tr-msg").textContent = "正在备份…";
+    try {
+      const res = await apiPost("/panel/backup", {});
+      if (res.ok) {
+        toast("已备份：" + (res.name || "完成"), false, true);
+        $("tr-msg").textContent = res.name ? "上次备份：" + res.name : "";
+        $("tr-result").innerHTML = '<div class="notice ok">备份完成：<span class="mono">' + esc(res.path || res.name || "") +
+          "</span>" + (res.size ? "（" + esc(res.size) + " 字节）" : "") + "</div>";
+        loadTransfer();
+      } else {
+        toast(res.error || "备份失败", true);
+        $("tr-result").innerHTML = '<div class="notice err">备份失败：' + esc(res.error || "未知错误") + "</div>";
+      }
+    } catch (e) {
+      toast("备份失败：" + (e.message || e), true);
+      $("tr-result").innerHTML = '<div class="notice err">备份失败：' + esc((e && e.message) || e) + "</div>";
+    } finally {
+      btn.disabled = false;
+      $("tr-msg").textContent = "";
+    }
+  }
+  async function doImportFile(file) {
+    if (!file) return;
+    let bundle;
+    try {
+      bundle = JSON.parse(await file.text());
+    } catch (e) {
+      toast("JSON 解析失败：" + (e.message || e), true);
+      $("tr-result").innerHTML = '<div class="notice err">JSON 解析失败：' + esc((e && e.message) || e) + "</div>";
+      return;
+    }
+    const dry = $("tr-dry").checked;
+    $("tr-msg").textContent = dry ? "正在预演…" : "正在导入…";
+    try {
+      const res = await apiPost("/panel/import", { bundle: bundle, dry_run: dry });
+      $("tr-result").innerHTML = importResultHtml(res);
+      if (res.ok !== false && !(res.errors || []).length) {
+        toast(dry ? "预演完成（未写入）" : "导入完成", false, true);
+        if (!dry) { loadTransfer(); loadConfig(); }
+      } else {
+        toast("导入有问题，请查看结果", true);
+      }
+    } catch (e) {
+      toast("导入失败：" + (e.message || e), true);
+      $("tr-result").innerHTML = '<div class="notice err">导入失败：' + esc((e && e.message) || e) + "</div>";
+    } finally {
+      $("tr-msg").textContent = "";
+      $("tr-file").value = "";
+    }
+  }
   async function loadTransfer() {
     const box = $("transfer-body");
     box.innerHTML = loadingBox();
@@ -788,6 +872,12 @@
   $("cfg-search").addEventListener("keydown", (ev) => { if (ev.key === "Enter") loadConfig(); });
   $("cfg-group").addEventListener("change", loadConfig);
   $("cfg-save").addEventListener("click", saveConfig);
+  $("tr-backup").addEventListener("click", doBackup);
+  $("tr-import").addEventListener("click", () => $("tr-file").click());
+  $("tr-file").addEventListener("change", (ev) => {
+    const f = ev.target.files && ev.target.files[0];
+    if (f) doImportFile(f);
+  });
   $("cfg-reset").addEventListener("click", () => {
     if (!Object.keys(state.cfgDirty).length) { toast("没有修改"); return; }
     loadConfig();

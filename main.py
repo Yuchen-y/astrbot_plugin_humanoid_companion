@@ -354,7 +354,7 @@ class HumanoidCompanionPlugin(Star):
         try:
             self._build(config)
             self._ready = True
-            logger.info("[%s] 已加载（v1.0.0-beta.9）：数据目录 %s", PLUGIN_NAME, self.data_dir)
+            logger.info("[%s] 已加载（v1.0.0-beta.10）：数据目录 %s", PLUGIN_NAME, self.data_dir)
         except Exception as exc:  # 初始化失败不抛出，插件保持可查看错误
             self._error = f"{type(exc).__name__}: {exc}"
             logger.error("[%s] 初始化失败：%s", PLUGIN_NAME, self._error, exc_info=True)

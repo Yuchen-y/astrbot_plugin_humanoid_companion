@@ -1,7 +1,32 @@
 # Changelog
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的预发布节奏：
-M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`。
+M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`。
+
+## 1.0.0-beta.10 — 面板备份/导入按钮 + lili_state 迁移完成（2026-12-25）
+
+> **说明：本版本仅完成功能实现，尚未完成完整测试验证。** 以下功能已通过现有自动化测试与本地冒烟验证，但面向真实用户数据的完整回归测试尚未完成，请谨慎用于生产环境。
+
+### 新增
+
+- **「迁移与备份」页签新增两个按钮**（`views/panel/index.html`）：
+  - **立即备份**：调用 `POST /astrbot_plugin_humanoid_companion/panel/backup`，生成 `data_dir/backups/companion_<日期>.db`，结果条显示备份路径与字节数，并刷新备份列表。
+  - **导入 JSON…**：选择本地导出文件（`.json`）后调用 `POST /astrbot_plugin_humanoid_companion/panel/import`，请求体 `{bundle, dry_run}`；勾选「仅预演（不写入）」时只校验不落库；导入完成显示「配置 / 核心记忆 / 未完成话题 / 记忆 / 跳过」统计与导入前备份路径。
+- **`PanelService` 新增两个 API 与两个方法**（`web/panel.py`）：
+  - `POST /panel/backup` → `backup_now()`：优先走 `Maintenance.backup(force=True)`，失败回退 `Database.backup()`。
+  - `POST /panel/import` → `import_data(bundle, dry_run=)` / `import_named(name, dry_run=)`：复用 `web.transfer.import_bundle`，支持 `bundle` 字典或服务端 `exports/` 下的文件名；缺少内容返回 `{"ok": false, "errors": ["缺少导入内容（bundle 或 name）。"]}`。
+  - 面板路由 9 条 → 11 条。
+
+### 变更
+
+- **lili_state 数据迁移已完成**：将 `astrbot_plugin_lili_state` 的配置（22 个键，如 `bot_name`、`persona_core`、`reply_rules`、关键词列表等）与 82 个会话状态文件（179 条关系、479 条 `conversation_log` 事件）迁移到本插件；迁移前自动备份数据库至 `backups/pre_lili_migration_<ts>.db`，结果写入 `meta.lili_migration` 与审计日志（迁移幂等，重复执行不会覆盖已迁移项）。
+- **README 移除「从 lili_state 迁移」章节**：数据迁移已完成，该一次性迁移说明不再保留；`/companion import-lili` 命令仍保留（幂等）。
+- README 版本行、路线表、面板 API 数量（9 → 11）、测试数量（224 → 233）、已知限制同步更新。
+
+### 测试
+
+- `tests/test_panel_bridge.py`：`test_panel_register_routes` 断言 11 条路由（含 `/panel/backup`、`/panel/import`）；新增 `test_panel_backup_and_import_buttons`（立即备份文件存在、预演/正式导入、按文件名导入、非法输入拒绝）与 `test_panel_view_html_has_backup_and_import_buttons`（HTML 含两个按钮与 `dry_run`）。
+- 全套 233 passed（`tests/test_panel_bridge.py` 21 passed）。
 
 ## 1.0.0-beta.9 — Web 界面美化 + 模型下拉「未选择」+ Embedding/Rerank 说明（2026-12-25）
 

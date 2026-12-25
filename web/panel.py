@@ -21,7 +21,7 @@ PLUGIN_NAME = "astrbot_plugin_humanoid_companion"
 # 配置里这些片段视为敏感，读接口一律打码
 _SECRET_PARTS = ("token", "secret", "password", "api_key", "cookie")
 
-_VERSION = "1.0.0-beta.9"
+_VERSION = "1.0.0-beta.10"
 
 # 这些配置键的值是 AstrBot 的 provider id，面板里应渲染成下拉框而不是手动输入
 _PROVIDER_KEY_KINDS = {
@@ -714,6 +714,70 @@ class PanelService:
                 pass
         return out
 
+    # ── 备份 / 导入（面板按钮） ────────────────────────────────
+    def backup_now(self) -> dict[str, Any]:
+        """立即备份数据库（面板「立即备份」按钮）。"""
+        ts = self.now()
+        out: dict[str, Any] = {"ok": True, "path": "", "name": "", "size": 0, "ts": ts, "detail": ""}
+        data_dir = Path(getattr(self.plugin, "data_dir", ".") or ".")
+        path = ""
+        memory = getattr(self.plugin, "memory", None)
+        maintenance = getattr(memory, "maintenance", None) if memory is not None else None
+        if maintenance is not None:
+            try:
+                res = maintenance.backup(now=ts, force=True)
+                if res.get("ok") and res.get("path"):
+                    path = str(res["path"])
+                elif not res.get("ok"):
+                    out["detail"] = f"maintenance.backup：{res.get('reason') or res.get('detail') or '失败'}"
+            except Exception as exc:
+                out["detail"] = f"maintenance.backup 异常：{exc}"
+        if not path:
+            db = self.db
+            if db is None:
+                return {"ok": False, "error": "数据库不可用", "path": "", "name": "", "size": 0, "ts": ts}
+            try:
+                out_dir = data_dir / "backups"
+                out_dir.mkdir(parents=True, exist_ok=True)
+                dest = out_dir / f"companion_{ts}.db"
+                db.backup(str(dest))
+                path = str(dest)
+            except Exception as exc:
+                return {"ok": False, "error": f"备份失败：{exc}", "path": "", "name": "", "size": 0, "ts": ts}
+        p = Path(path)
+        out["path"] = path
+        out["name"] = p.name
+        try:
+            out["size"] = p.stat().st_size
+        except Exception:
+            pass
+        return out
+
+    def import_data(self, bundle: dict[str, Any], *, dry_run: bool = False) -> dict[str, Any]:
+        """导入导出包（面板「导入」按钮）：配置 → 核心记忆 → 未完成话题 → 记忆。"""
+        if not isinstance(bundle, dict):
+            return {"ok": False, "dry_run": bool(dry_run), "errors": ["导入内容必须是 JSON 对象。"]}
+        try:
+            from .transfer import import_bundle as _import_bundle
+        except Exception:  # pragma: no cover - 绝对导入回退
+            from astrbot_plugin_humanoid_companion.web.transfer import import_bundle as _import_bundle
+        try:
+            return _import_bundle(self.plugin, bundle, dry_run=dry_run)
+        except Exception as exc:
+            return {"ok": False, "dry_run": bool(dry_run), "errors": [f"导入失败：{exc}"]}
+
+    def import_named(self, name: str, *, dry_run: bool = False) -> dict[str, Any]:
+        """按文件名导入 `data_dir/exports/` 下的导出包。"""
+        data_dir = Path(getattr(self.plugin, "data_dir", ".") or ".")
+        p = data_dir / "exports" / Path(str(name)).name
+        if not p.is_file():
+            return {"ok": False, "dry_run": bool(dry_run), "errors": [f"导出文件不存在：{name}"]}
+        try:
+            bundle = json.loads(p.read_text(encoding="utf-8"))
+        except Exception as exc:
+            return {"ok": False, "dry_run": bool(dry_run), "errors": [f"JSON 解析失败：{exc}"]}
+        return self.import_data(bundle, dry_run=dry_run)
+
     def diagnostics(self) -> dict[str, Any]:
         out: dict[str, Any] = {"ok": True, "checks": []}
         checks = out["checks"]
@@ -870,6 +934,24 @@ class PanelService:
         async def _transfer(**kwargs: Any):
             return self._json_response(self.transfer_view())
 
+        async def _backup(**kwargs: Any):
+            return self._json_response(self.backup_now())
+
+        async def _import(**kwargs: Any):
+            params = await self._read_params()
+            dry = bool(params.get("dry_run"))
+            bundle = params.get("bundle") if isinstance(params.get("bundle"), dict) else None
+            if bundle is None and isinstance(params.get("data"), dict):
+                bundle = params.get("data")
+            if bundle is None:
+                name = str(params.get("name") or "").strip()
+                if name:
+                    return self._json_response(self.import_named(name, dry_run=dry))
+                return self._json_response(
+                    {"ok": False, "dry_run": dry, "errors": ["缺少导入内容（bundle 或 name）。"]}
+                )
+            return self._json_response(self.import_data(bundle, dry_run=dry))
+
         async def _diagnostics(**kwargs: Any):
             return self._json_response(self.diagnostics())
 
@@ -882,6 +964,8 @@ class PanelService:
             ("/panel/config", _config, ["GET"], "配置分组与条目"),
             ("/panel/config/update", _config_update, ["POST"], "更新配置项"),
             ("/panel/transfer", _transfer, ["GET"], "导出与备份文件列表"),
+            ("/panel/backup", _backup, ["POST"], "立即备份数据库"),
+            ("/panel/import", _import, ["POST"], "导入导出包（配置/记忆/核心记忆/未完成）"),
             ("/panel/diagnostics", _diagnostics, ["GET"], "自检诊断"),
         ]
         for sub, handler, methods, desc in handlers:

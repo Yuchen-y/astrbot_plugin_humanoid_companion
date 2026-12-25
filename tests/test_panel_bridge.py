@@ -53,6 +53,14 @@ def _make_plugin(tmp_path):
     return HumanoidCompanionPlugin(context=None, config=None, data_dir=tmp_path)
 
 
+def _panel_html() -> str:
+    from pathlib import Path
+
+    return (Path(__file__).resolve().parents[1] / "views" / "panel" / "index.html").read_text(
+        encoding="utf-8"
+    )
+
+
 def _add_memory(plugin, content="阿明喜欢草莓蛋糕", **kw):
     store = plugin.memory.store
     mem = Memory(
@@ -238,7 +246,7 @@ def test_panel_register_routes(tmp_path, clock):
     plugin.clock = clock
     ctx = FakeContext()
     routes = plugin.panel.register(ctx)
-    assert len(routes) == 9
+    assert len(routes) == 11
     assert all(r.startswith("/astrbot_plugin_humanoid_companion/panel/") for r in routes)
     assert ("/astrbot_plugin_humanoid_companion/panel/overview", ["GET"]) in [
         (r[0], r[2]) for r in ctx.registered
@@ -246,6 +254,51 @@ def test_panel_register_routes(tmp_path, clock):
     assert ("/astrbot_plugin_humanoid_companion/panel/config/update", ["POST"]) in [
         (r[0], r[2]) for r in ctx.registered
     ]
+    assert ("/astrbot_plugin_humanoid_companion/panel/backup", ["POST"]) in [
+        (r[0], r[2]) for r in ctx.registered
+    ]
+    assert ("/astrbot_plugin_humanoid_companion/panel/import", ["POST"]) in [
+        (r[0], r[2]) for r in ctx.registered
+    ]
+
+
+def test_panel_backup_and_import_buttons(tmp_path, clock):
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    panel = plugin.panel
+    _add_memory(plugin, "阿明喜欢草莓蛋糕")
+
+    # 立即备份：生成 backups/companion_*.db 且文件存在
+    b = panel.backup_now()
+    assert b["ok"] is True
+    assert b["name"].endswith(".db")
+    assert os.path.isfile(b["path"])
+    assert b["size"] > 0
+
+    # 导入：预演不写入；正式导入返回统计
+    bundle = export_bundle(plugin, redact=False)
+    dry = panel.import_data(bundle, dry_run=True)
+    assert dry["ok"] is True and dry["dry_run"] is True
+    res = panel.import_data(bundle)
+    assert res["ok"] is True
+    assert res["config"] >= 0 and res["memories"] >= 0
+    assert "backup" in res
+
+    # 按导出文件名导入（服务端 exports/ 目录）
+    p = write_export(plugin, redact=False)
+    named = panel.import_named(p.name)
+    assert named["ok"] is True
+    assert panel.import_named("nope.json")["ok"] is False
+    assert panel.import_data("not-a-dict")["ok"] is False  # type: ignore[arg-type]
+
+
+def test_panel_view_html_has_backup_and_import_buttons():
+    html = _panel_html()
+    assert 'id="tr-backup"' in html and "立即备份" in html
+    assert 'id="tr-import"' in html and "导入 JSON" in html
+    assert 'id="tr-file"' in html and 'type="file"' in html
+    assert "/panel/backup" in html and "/panel/import" in html
+    assert "dry_run" in html
 
 
 # ---------------------------------------------------------------------- 外部 API
