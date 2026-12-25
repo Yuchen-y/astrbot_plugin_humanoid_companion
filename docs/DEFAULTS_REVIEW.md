@@ -3,14 +3,15 @@
 > 生成方式：`python scripts/gen_defaults_review.py`（从 `core/defaults.py` 与 `_conf_schema.json` 自动生成）
 > 共 **518** 项配置（A20 / B61 / C95 / D179 / E130 / F19 / G14）。
 
-当前所有配置项在 `_conf_schema.json` 中默认留空，插件内部有一份内置默认值（`core/defaults.py` 的 `INTERNAL_DEFAULTS`）。
-本文档用于你**统一确认 / 填写正式默认值**：
+**状态**：自 `1.0.0-beta.5` 起，已按本文档的推荐值统一写入全部 518 项正式默认值（`_conf_schema.json` 的 `default` 已填、`core/defaults.py` 末尾 `_USER_DEFAULTS` 同步 `INTERNAL_DEFAULTS`、`SCHEMA_DEFAULTS_FILLED = True`）。
 
-1. 只需关注 **§0 最小必填** 与 **§2 需要你亲自填写** 的项，其余保持推荐值即可；
-2. 填写方式二选一：
+本文档用于**复核与后续调整**：
+
+1. 只需关注 **§0 最小必填** 与 **§2 需要你亲自填写** 的项（`bot_name`、`admin_ids`、`seed_users`、`city` 等仍为空，需要你填），其余保持推荐值即可；
+2. 调整方式二选一：
    - **改 JSON**：编辑 `docs/defaults_review.json`（键 → 值），然后运行 `TZ=Asia/Shanghai python scripts/apply_defaults.py`；
    - **改本文档**：在 §2 / §3 表格的「你的填写」列填值，然后运行 `TZ=Asia/Shanghai python scripts/apply_defaults.py --from-md docs/DEFAULTS_REVIEW.md`；
-3. 也可以直接把填好的内容发我，我来应用并提交。
+3. 也可以直接把要改的键值发我，我来应用并提交。
 
 填写规则：
 
@@ -212,14 +213,14 @@
 | `lewd_weak_min_chars` | int | 10 | 10 |  | 弱关键词生效最小字数 |
 | `lewd_long_reply_chars` | int | 100 | 100 |  | 长回复判定字数 |
 | `enable_affection` | bool | true | true |  | 启用好感度系统 |
-| `initial_affection` | float | 65 | 65 |  | 初始好感度 |
-| `initial_trust` | float | 30 | 30 |  | 初始信任 |
-| `initial_libido` | float | 34 | 34 |  | 初始情欲 |
-| `initial_aggression` | float | 28 | 28 |  | 初始攻击性 |
-| `initial_energy` | float | 80 | 80 |  | 初始精力 |
-| `initial_social_energy` | float | 100 | 100 |  | 初始社交能量 |
-| `initial_lewdness` | float | 20 | 20 |  | 初始淫乱度 |
-| `initial_depravity` | float | 0 | 0 |  | 初始恶堕值 |
+| `initial_affection` | float | 65.0 | 65.0 |  | 初始好感度 |
+| `initial_trust` | float | 30.0 | 30.0 |  | 初始信任 |
+| `initial_libido` | float | 34.0 | 34.0 |  | 初始情欲 |
+| `initial_aggression` | float | 28.0 | 28.0 |  | 初始攻击性 |
+| `initial_energy` | float | 80.0 | 80.0 |  | 初始精力 |
+| `initial_social_energy` | float | 100.0 | 100.0 |  | 初始社交能量 |
+| `initial_lewdness` | float | 20.0 | 20.0 |  | 初始淫乱度 |
+| `initial_depravity` | float | 0.0 | 0.0 |  | 初始恶堕值 |
 | `friend_list` | list | [] | [] |  | 朋友列表 |
 | `neighbor_classmate_list` | list | [] | [] |  | 邻居/同学列表 |
 | `enemy_list` | list | [] | [] |  | 敌人列表 |
@@ -275,8 +276,8 @@
 | `night_mode_enabled` | bool | true | true |  | 启用夜间/睡眠 |
 | `night_start_hour` | int | 23 | 23 |  | 夜间开始（小时） |
 | `night_end_hour` | int | 6 | 6 |  | 夜间结束（小时） |
-| `sleep_need_hours` | float | 8 | 8 |  | 所需睡眠时长（小时） |
-| `max_sleep_hours` | float | 0 | 0 |  | 最大睡眠时长（小时） |
+| `sleep_need_hours` | float | 8.0 | 8.0 |  | 所需睡眠时长（小时） |
+| `max_sleep_hours` | float | 0.0 | 0.0 |  | 最大睡眠时长（小时） |
 | `night_deep_sleep_ratio` | float | 0.5 | 0.5 |  | 深睡比例 |
 | `show_sleep_window` | bool | true | true |  | 注入睡眠窗口 |
 | `weather_enabled` | bool | true | true |  | 启用天气 |
@@ -285,7 +286,7 @@
 | `weather_refresh_minutes` | int | 60 | 60 |  | 天气刷新间隔（分钟） |
 | `weather_proxy` | string | （空） | （空） |  | 天气请求代理 |
 | `weather_affects_body` | bool | true | true |  | 天气影响身体 |
-| `max_energy` | float | 100 | 100 |  | 精力上限 |
+| `max_energy` | float | 100.0 | 100.0 |  | 精力上限 |
 | `energy_decay_rate` | float | 0.5 | 0.5 |  | 精力衰减速率（每小时） |
 | `energy_natural_recovery` | bool | true | true |  | 精力自然恢复 |
 | `energy_natural_recovery_per_minute` | float | 0.15 | 0.15 |  | 精力每分钟恢复 |
@@ -293,7 +294,7 @@
 | `energy_recovery_phase_multipliers` | list | [0.5, 1, 1.6, 1.9, 2, 1.1, 0.9, 0.7] | [0.5, 1, 1.6, 1.9, 2, 1.1, 0.9, 0.7] |  | 周期各段恢复倍率 |
 | `social_energy_enabled` | bool | true | true |  | 启用社交能量 |
 | `social_energy_consumption_per_msg` | float | 0.1 | 0.1 |  | 每条消息社交能量消耗 |
-| `social_energy_recovery_per_minute` | float | 3 | 3 |  | 社交能量每分钟恢复 |
+| `social_energy_recovery_per_minute` | float | 3.0 | 3.0 |  | 社交能量每分钟恢复 |
 | `social_energy_reset_hour` | int | 0 | 0 |  | 社交能量每日重置小时 |
 | `social_energy_recovery_interval_seconds` | int | 60 | 60 |  | 社交能量恢复检查间隔（秒） |
 | `soma_enabled` | bool | true | true |  | 启用身体多轴 |
@@ -309,17 +310,17 @@
 | `mood_group_llm_interval_messages` | int | 20 | 20 |  | 群聊每 N 条消息触发 LLM |
 | `mood_llm_batch_max` | int | 10 | 10 |  | 单批最多消息数 |
 | `mood_llm_message_chars` | int | 300 | 300 |  | 单条消息截断字数 |
-| `mood_affection_delta_cap` | float | 2 | 2 |  | 单次好感变化上限 |
+| `mood_affection_delta_cap` | float | 2.0 | 2.0 |  | 单次好感变化上限 |
 | `mood_negative_streak_required` | int | 2 | 2 |  | 负向连击阈值 |
 | `mood_negative_softening` | bool | true | true |  | 负向软化 |
 | `mood_recovery_bonus` | bool | true | true |  | 回温加成 |
-| `mood_decay_hours` | float | 6 | 6 |  | 情绪衰减周期（小时） |
+| `mood_decay_hours` | float | 6.0 | 6.0 |  | 情绪衰减周期（小时） |
 | `mood_tag_enabled` | bool | true | true |  | 情绪标签 |
 | `mood_enabled_in_group` | bool | false | false |  | 群聊更新情绪 |
 | `mood_log_enabled` | bool | true | true |  | 情绪日志 |
 | `mood_log_max_entries` | int | 28 | 28 |  | 情绪日志条数上限 |
 | `cooling_enabled` | bool | true | true |  | 启用冷静期 |
-| `cooling_affection` | float | 10 | 10 |  | 触发冷静期的好感阈值 |
+| `cooling_affection` | float | 10.0 | 10.0 |  | 触发冷静期的好感阈值 |
 | `cooling_minutes` | int | 15 | 15 |  | 冷静期时长（分钟） |
 | `cooling_no_proactive_days` | int | 3 | 3 |  | 冷静期不主动天数 |
 | `mind_runtime_enabled` | bool | true | true |  | 启用心理层 |
@@ -333,7 +334,7 @@
 | `self_reflect_interval_seconds` | int | 1800 | 1800 |  | 反思间隔（秒） |
 | `self_reflect_daily_cap` | int | 6 | 6 |  | 反思每日上限 |
 | `self_promote_min_evidence` | int | 3 | 3 |  | 认知转正最小证据数 |
-| `self_promote_min_days` | float | 3 | 3 |  | 认知转正最小跨天数 |
+| `self_promote_min_days` | float | 3.0 | 3.0 |  | 认知转正最小跨天数 |
 | `goals_max_active` | int | 5 | 5 |  | 活跃目标上限 |
 | `experience_max_lines` | int | 4000 | 4000 |  | 经历记录上限 |
 | `decisions_max_items` | int | 120 | 120 |  | 决策记录上限 |
@@ -347,7 +348,7 @@
 | `outfit_scene_variation` | bool | true | true |  | 穿搭随场景变化 |
 | `input_state_enabled` | bool | true | true |  | 启用输入状态 |
 | `input_state_interval_seconds` | float | 0.5 | 0.5 |  | 输入状态轮询间隔（秒） |
-| `input_state_timeout_seconds` | float | 120 | 120 |  | 输入状态超时（秒） |
+| `input_state_timeout_seconds` | float | 120.0 | 120.0 |  | 输入状态超时（秒） |
 | `input_state_min_interval_seconds` | float | 0.3 | 0.3 |  | 输入状态最小间隔（秒） |
 | `input_state_max_frames` | int | 60 | 60 |  | 输入状态最大帧数 |
 | `sibling_window_seconds` | int | 600 | 600 |  | 兄弟 bot 窗口（秒） |
@@ -690,7 +691,7 @@
 | `opportunity_evidence_enabled` | bool | true | true |  | 主动机会证据（M3） |
 | `greeting_opportunity_enabled` | bool | true | true |  | 问候机会（M3） |
 | `system_stable_enabled` | bool | true | true |  | 启用稳定系统块 |
-| `hook_request_budget_seconds` | float | 0 | 0 |  | hook 请求预算（秒） |
+| `hook_request_budget_seconds` | float | 0.0 | 0.0 |  | hook 请求预算（秒） |
 | `injection_debug_log` | bool | false | false |  | 记录注入调试日志 |
 | `injection_debug_max_chars` | int | 12000 | 12000 |  | 注入调试日志最大字符 |
 | `inject_persona_block_tokens` | int | 300 | 300 |  | 人物卡/画像注入预算 |
@@ -726,4 +727,4 @@ TZ=Asia/Shanghai python scripts/apply_defaults.py
 TZ=Asia/Shanghai python scripts/apply_defaults.py --from-md docs/DEFAULTS_REVIEW.md
 ```
 
-应用后建议跑一遍测试确认无回归：`TZ=Asia/Shanghai python -m pytest tests/ -o addopts="" -q`。
+应用后可跑一遍测试确认无回归：`TZ=Asia/Shanghai python -m pytest tests/ -o addopts="" -q`。

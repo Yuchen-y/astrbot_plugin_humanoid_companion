@@ -1,17 +1,16 @@
 """配置访问层。
 
-当前阶段 `_conf_schema.json` 的非布尔默认值全部留空（空字符串 / 空列表 / 0）。
-布尔项无法“留空”：schema 默认取内部默认值（`true` 的开关才可能被用户关闭），
-因此原始值等于该键内部默认值时才视为“未设置”。
 `Config.get()` 的规则：
 
 - `SCHEMA_DEFAULTS_FILLED = False`（默认留空阶段）：当原始配置值等于该键的
   「空默认值」（布尔项为内部默认值，其余为空字符串/空列表/0/空对象）时，
   回退到 `core/defaults.py` 的 `INTERNAL_DEFAULTS`；
-- `SCHEMA_DEFAULTS_FILLED = True`（后续填写完 schema 默认值后）：直接使用原始值，
-  只有缺失（None）时才回退。
+- `SCHEMA_DEFAULTS_FILLED = True`（**v1.0.0-beta.5 起**）：`_conf_schema.json` 已按
+  推荐值写入全部 518 项默认值（见 `docs/DEFAULTS_REVIEW.md`），直接使用原始值，
+  只有缺失（None）时才回退到 `INTERNAL_DEFAULTS`。
 
-这样既满足「默认值先留空、后续统一填写」，又保证空配置开箱即用、不崩溃。
+早期 M1–M4 阶段 schema 默认值留空、由 `INTERNAL_DEFAULTS` 兜底；`SCHEMA_DEFAULTS_FILLED`
+为 True 后两者一致（`core/defaults.py` 末尾 `_USER_DEFAULTS` 会同步更新 `INTERNAL_DEFAULTS`）。
 """
 
 from __future__ import annotations

@@ -1,7 +1,18 @@
 # Changelog
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的预发布节奏：
-M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`。
+M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`。
+
+## 1.0.0-beta.5 — 正式默认值（2026-12-25）
+
+### 变更
+
+- **统一设置 518 项正式默认值**：按 `docs/DEFAULTS_REVIEW.md` 的推荐值（= 各阶段内置默认）写入 `_conf_schema.json` 的 `default` 与 `core/defaults.py` 的 `_USER_DEFAULTS`，并把 `SCHEMA_DEFAULTS_FILLED` 置为 `True`（`Config.get` 直接信任 schema 默认值，缺失时才回退 `INTERNAL_DEFAULTS`）。
+- **默认值确认清单**：新增 `docs/DEFAULTS_REVIEW.md`（730 行：最小必填清单、推荐配置速览与理由、需亲自填写的 49 项、A–G 全量 518 行表格）与 `docs/defaults_review.json`（518 键模板）。
+- **工具脚本**：`scripts/gen_defaults_review.py`（从 `core/defaults.py` + `_conf_schema.json` 重新生成清单）、`scripts/apply_defaults.py`（读取 JSON 或 Markdown「你的填写」列，统一写回 schema + `defaults.py`，支持 `--dry-run`；未填写项沿用推荐值）。
+- **文档**：README「配置默认值策略」改写为已设置状态；`docs/DESIGN.md` 顶部默认值说明更新；`core/config.py`、`core/defaults.py` 注释同步。
+- **行为影响**：`bot_name`、`admin_ids`、`seed_users`、`city` 等仍为空（需用户填写）；其余开关按推荐值生效（如 `proactive_enabled=true`、`group_proactive_enabled=false`、`generate_mode=wake`、`external_api_enabled=false`）。
+- 测试保持 **224 passed**（默认值填充后全套回归通过）。
 
 ## 1.0.0-beta.4 — M4：Web 面板、桥接 API 与导出导入（2026-12-25）
 

@@ -1,7 +1,7 @@
 # AstrBot 拟人陪伴插件方案 v2（完整功能版）
 
 > 状态：设计文档（随 M1 实现同步更新）。**本稿替代 v1**（v1 的 4–6k 行 / 40 配置项目标作废）。
-> 配置默认值说明：按项目要求，`_conf_schema.json` 中的 `default` 暂全部留空（`""` / `[]` / `0` / `false`），待完整版本完成后再统一填写；代码内部保留行为回退值，保证空配置不崩溃。
+> 配置默认值说明：M1–M4 阶段 `_conf_schema.json` 中的 `default` 曾按约定留空、由 `core/defaults.py` 的 `INTERNAL_DEFAULTS` 兜底；**v1.0.0-beta.5 起已按推荐值统一写入全部 518 项默认值**（`SCHEMA_DEFAULTS_FILLED = True`），清单见 `docs/DEFAULTS_REVIEW.md`。
 > 目标环境：AstrBot 4.30.4，QQ（aiocqhttp），启用 `streaming_response` 的配置档案。
 > 参考仓库：`astrbot_plugin_humanoid_life`（174 配置项）、`astrbot_plugin_proactive_social`（154 项）、`astrbot_plugin_memory_companion`（33 组约 370 项）、`astrbot_plugin_lili_state`（41 项）。
 

@@ -16,13 +16,13 @@
     "description": "作用域模式",
     "type": "string",
     "hint": "both / private / group",
-    "default": ""
+    "default": "both"
   },
   "timezone": {
     "description": "统一时区（IANA 名称）",
     "type": "string",
     "hint": "所有本地日/时段/预算按此时区计算；留空回退系统时区。",
-    "default": ""
+    "default": "Asia/Shanghai"
   },
   "city": {
     "description": "所在城市",
@@ -58,7 +58,7 @@
     "description": "用户数据保留天数",
     "type": "int",
     "hint": "清理长期不活跃用户的状态与日志。",
-    "default": 0
+    "default": 30
   },
   "debug": {
     "description": "调试模式",
@@ -112,19 +112,19 @@
     "description": "后台 LLM 超时（秒）",
     "type": "int",
     "hint": "超时后放弃本次后台调用，不阻塞主对话。",
-    "default": 0
+    "default": 60
   },
   "llm_max_retries": {
     "description": "后台 LLM 最大重试次数",
     "type": "int",
     "hint": "仅对可重试错误生效。",
-    "default": 0
+    "default": 2
   },
   "llm_daily_call_budget": {
     "description": "后台 LLM 每日调用上限",
     "type": "int",
     "hint": "0=不限制。",
-    "default": 0
+    "default": 500
   },
   "__group__B. 角色与人设": {
     "description": "═══ B. 角色与人设 ═══",
@@ -239,19 +239,19 @@
     "description": "弱关键词命中阈值",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 3
   },
   "lewd_weak_min_chars": {
     "description": "弱关键词生效最小字数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 10
   },
   "lewd_long_reply_chars": {
     "description": "长回复判定字数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 100
   },
   "enable_affection": {
     "description": "启用好感度系统",
@@ -263,43 +263,43 @@
     "description": "初始好感度",
     "type": "float",
     "hint": "0-100",
-    "default": 0.0
+    "default": 65.0
   },
   "initial_trust": {
     "description": "初始信任",
     "type": "float",
     "hint": "0-100",
-    "default": 0.0
+    "default": 30.0
   },
   "initial_libido": {
     "description": "初始情欲",
     "type": "float",
     "hint": "0-100",
-    "default": 0.0
+    "default": 34.0
   },
   "initial_aggression": {
     "description": "初始攻击性",
     "type": "float",
     "hint": "0-100",
-    "default": 0.0
+    "default": 28.0
   },
   "initial_energy": {
     "description": "初始精力",
     "type": "float",
     "hint": "0-max_energy",
-    "default": 0.0
+    "default": 80.0
   },
   "initial_social_energy": {
     "description": "初始社交能量",
     "type": "float",
     "hint": "0-100",
-    "default": 0.0
+    "default": 100.0
   },
   "initial_lewdness": {
     "description": "初始淫乱度",
     "type": "float",
     "hint": "0-100",
-    "default": 0.0
+    "default": 20.0
   },
   "initial_depravity": {
     "description": "初始恶堕值",
@@ -353,7 +353,7 @@
     "description": "对主人的称呼",
     "type": "string",
     "hint": "",
-    "default": ""
+    "default": "主人"
   },
   "master_impersonation_guard": {
     "description": "防冒充",
@@ -395,7 +395,7 @@
     "description": "久别天数阈值",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 3
   },
   "master_anniversary_enable": {
     "description": "启用纪念日",
@@ -431,13 +431,13 @@
     "description": "护短触发概率",
     "type": "float",
     "hint": "0-1",
-    "default": 0.0
+    "default": 0.1
   },
   "master_defend_cooldown_minutes": {
     "description": "护短冷却（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 30
   },
   "master_mention_in_group": {
     "description": "群聊中提及主人",
@@ -461,25 +461,25 @@
     "description": "黑话最小出现次数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 4
   },
   "jargon_min_users": {
     "description": "黑话最小使用者数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 2
   },
   "jargon_max_inject": {
     "description": "黑话最大注入条数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 3
   },
   "jargon_daily_limit": {
     "description": "黑话每日 LLM 解释上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 6
   },
   "style_learning_enabled": {
     "description": "表达偏好学习",
@@ -491,7 +491,7 @@
     "description": "表达偏好最大注入条数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 5
   },
   "reply_echo_enabled": {
     "description": "回复避重",
@@ -534,55 +534,55 @@
     "description": "日程提示补充",
     "type": "text",
     "hint": "",
-    "default": ""
+    "default": "劳逸结合，有动有静，节奏均衡。"
   },
   "schedule_min_interval_minutes": {
     "description": "日程最小段时长（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 30
   },
   "schedule_max_interval_minutes": {
     "description": "日程最大间隔（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 60
   },
   "schedule_max_slots": {
     "description": "日程最大段数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 96
   },
   "schedule_continue_minutes": {
     "description": "日程延续时长（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 45
   },
   "schedule_event_ttl_minutes": {
     "description": "日程事件保鲜（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 30
   },
   "schedule_interrupt_ttl_minutes": {
     "description": "被打断持续（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 60
   },
   "schedule_interrupt_quiet_minutes": {
     "description": "打断后安静恢复（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 45
   },
   "schedule_interrupt_cooldown_minutes": {
     "description": "打断冷却（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 60
   },
   "schedule_interrupt_on_call": {
     "description": "被呼唤时打断日程",
@@ -594,7 +594,7 @@
     "description": "日程时间粒度",
     "type": "string",
     "hint": "flexible / hourly / half_hour",
-    "default": ""
+    "default": "flexible"
   },
   "night_mode_enabled": {
     "description": "启用夜间/睡眠",
@@ -606,19 +606,19 @@
     "description": "夜间开始（小时）",
     "type": "int",
     "hint": "0-23",
-    "default": 0
+    "default": 23
   },
   "night_end_hour": {
     "description": "夜间结束（小时）",
     "type": "int",
     "hint": "0-23",
-    "default": 0
+    "default": 6
   },
   "sleep_need_hours": {
     "description": "所需睡眠时长（小时）",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 8.0
   },
   "max_sleep_hours": {
     "description": "最大睡眠时长（小时）",
@@ -630,7 +630,7 @@
     "description": "深睡比例",
     "type": "float",
     "hint": "0-1",
-    "default": 0.0
+    "default": 0.5
   },
   "show_sleep_window": {
     "description": "注入睡眠窗口",
@@ -660,7 +660,7 @@
     "description": "天气刷新间隔（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 60
   },
   "weather_proxy": {
     "description": "天气请求代理",
@@ -678,13 +678,13 @@
     "description": "精力上限",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 100.0
   },
   "energy_decay_rate": {
     "description": "精力衰减速率（每小时）",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 0.5
   },
   "energy_natural_recovery": {
     "description": "精力自然恢复",
@@ -696,19 +696,28 @@
     "description": "精力每分钟恢复",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 0.15
   },
   "energy_consumption_per_msg": {
     "description": "每条消息精力消耗",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 0.04
   },
   "energy_recovery_phase_multipliers": {
     "description": "周期各段恢复倍率",
     "type": "list",
     "hint": "8 个数值，按周期等分。",
-    "default": []
+    "default": [
+      0.5,
+      1,
+      1.6,
+      1.9,
+      2,
+      1.1,
+      0.9,
+      0.7
+    ]
   },
   "social_energy_enabled": {
     "description": "启用社交能量",
@@ -720,13 +729,13 @@
     "description": "每条消息社交能量消耗",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 0.1
   },
   "social_energy_recovery_per_minute": {
     "description": "社交能量每分钟恢复",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 3.0
   },
   "social_energy_reset_hour": {
     "description": "社交能量每日重置小时",
@@ -738,7 +747,7 @@
     "description": "社交能量恢复检查间隔（秒）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 60
   },
   "soma_enabled": {
     "description": "启用身体多轴",
@@ -750,13 +759,13 @@
     "description": "进食间隔（小时）",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 4.5
   },
   "sitting_discomfort_minutes": {
     "description": "久坐不适（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 90
   },
   "enable_cycle": {
     "description": "启用生理周期",
@@ -768,13 +777,13 @@
     "description": "周期长度（天）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 28
   },
   "cycle_description_style": {
     "description": "周期描述风格",
     "type": "string",
     "hint": "default / gentle / detailed",
-    "default": ""
+    "default": "default"
   },
   "mood_enabled": {
     "description": "启用情绪系统",
@@ -786,7 +795,7 @@
     "description": "情绪敏感度",
     "type": "int",
     "hint": "0-100",
-    "default": 0
+    "default": 60
   },
   "mood_use_llm_for_delta": {
     "description": "情绪变化用 LLM 批处理",
@@ -798,37 +807,37 @@
     "description": "私聊每 N 条消息触发 LLM",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 4
   },
   "mood_group_llm_interval_messages": {
     "description": "群聊每 N 条消息触发 LLM",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 20
   },
   "mood_llm_batch_max": {
     "description": "单批最多消息数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 10
   },
   "mood_llm_message_chars": {
     "description": "单条消息截断字数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 300
   },
   "mood_affection_delta_cap": {
     "description": "单次好感变化上限",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 2.0
   },
   "mood_negative_streak_required": {
     "description": "负向连击阈值",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 2
   },
   "mood_negative_softening": {
     "description": "负向软化",
@@ -846,7 +855,7 @@
     "description": "情绪衰减周期（小时）",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 6.0
   },
   "mood_tag_enabled": {
     "description": "情绪标签",
@@ -870,7 +879,7 @@
     "description": "情绪日志条数上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 28
   },
   "cooling_enabled": {
     "description": "启用冷静期",
@@ -882,19 +891,19 @@
     "description": "触发冷静期的好感阈值",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 10.0
   },
   "cooling_minutes": {
     "description": "冷静期时长（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 15
   },
   "cooling_no_proactive_days": {
     "description": "冷静期不主动天数",
     "type": "int",
     "hint": "M3 使用。",
-    "default": 0
+    "default": 3
   },
   "mind_runtime_enabled": {
     "description": "启用心理层",
@@ -906,25 +915,25 @@
     "description": "心事触发阈值",
     "type": "float",
     "hint": "0-1",
-    "default": 0.0
+    "default": 0.55
   },
   "psyche_inject_max_lines": {
     "description": "心事最大注入行数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 2
   },
   "psyche_min_interval_seconds": {
     "description": "心事最小间隔（秒）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 180
   },
   "psyche_daily_cap": {
     "description": "心事每日上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 40
   },
   "self_model_enabled": {
     "description": "启用自我模型",
@@ -936,85 +945,85 @@
     "description": "自我认知注入行数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 1
   },
   "self_inject_goal_lines": {
     "description": "目标注入行数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 1
   },
   "self_reflect_interval_seconds": {
     "description": "反思间隔（秒）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 1800
   },
   "self_reflect_daily_cap": {
     "description": "反思每日上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 6
   },
   "self_promote_min_evidence": {
     "description": "认知转正最小证据数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 3
   },
   "self_promote_min_days": {
     "description": "认知转正最小跨天数",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 3.0
   },
   "goals_max_active": {
     "description": "活跃目标上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 5
   },
   "experience_max_lines": {
     "description": "经历记录上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 4000
   },
   "decisions_max_items": {
     "description": "决策记录上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 120
   },
   "process_min_duration": {
     "description": "当前活动最短持续（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 20
   },
   "process_max_duration": {
     "description": "当前活动最长持续（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 180
   },
   "process_history_limit": {
     "description": "活动历史保留条数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 20
   },
   "last_interaction_threshold_minutes": {
     "description": "最近互动判定（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 1
   },
   "last_interaction_mode": {
     "description": "最近互动模式",
     "type": "string",
     "hint": "with_last_msg / always / off",
-    "default": ""
+    "default": "with_last_msg"
   },
   "outfit_enabled": {
     "description": "启用穿搭",
@@ -1044,37 +1053,37 @@
     "description": "输入状态轮询间隔（秒）",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 0.5
   },
   "input_state_timeout_seconds": {
     "description": "输入状态超时（秒）",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 120.0
   },
   "input_state_min_interval_seconds": {
     "description": "输入状态最小间隔（秒）",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 0.3
   },
   "input_state_max_frames": {
     "description": "输入状态最大帧数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 60
   },
   "sibling_window_seconds": {
     "description": "兄弟 bot 窗口（秒）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 600
   },
   "sibling_max_turns": {
     "description": "兄弟 bot 最大轮数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 3
   },
   "__group__D. 记忆与知识": {
     "description": "═══ D. 记忆与知识 ═══",
@@ -1165,7 +1174,7 @@
     "description": "主体在场回看轮数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 2
   },
   "cross_session_recent_events_enabled": {
     "description": "跨会话近况注入",
@@ -1177,13 +1186,13 @@
     "description": "跨会话近况回看小时",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 24
   },
   "cross_session_recent_limit": {
     "description": "跨会话近况最多条数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 6
   },
   "memory_embed_secret_enabled": {
     "description": "secret 记忆生成 embedding",
@@ -1213,7 +1222,7 @@
     "description": "捕获最小字数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 2
   },
   "capture_private_enabled": {
     "description": "捕获私聊",
@@ -1231,7 +1240,7 @@
     "description": "群聊捕获模式",
     "type": "string",
     "hint": "",
-    "default": ""
+    "default": "auto"
   },
   "capture_group_keywords": {
     "description": "群聊捕获关键词",
@@ -1243,7 +1252,7 @@
     "description": "群聊参与窗口（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 30
   },
   "extract_stable_facts": {
     "description": "抽取稳定事实",
@@ -1267,7 +1276,7 @@
     "description": "来源原文保留天数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 7
   },
   "low_information_guard_enabled": {
     "description": "低信息守卫",
@@ -1279,7 +1288,7 @@
     "description": "低信息间隔（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 20
   },
   "suppress_memory_on_low_information": {
     "description": "低信息不写记忆",
@@ -1297,7 +1306,7 @@
     "description": "话题切换回看条数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 6
   },
   "suppress_memory_on_topic_shift": {
     "description": "话题切换不写记忆",
@@ -1315,19 +1324,19 @@
     "description": "近期事实回看小时",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 3
   },
   "recent_fact_guard_event_limit": {
     "description": "近期事实回看条数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 24
   },
   "recent_fact_guard_max_items": {
     "description": "近期事实最多条数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 4
   },
   "group_actor_relevance_guard_enabled": {
     "description": "群成员相关性守卫",
@@ -1345,13 +1354,13 @@
     "description": "跨窗口回看分钟",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 120
   },
   "cross_window_recent_event_limit": {
     "description": "跨窗口事件条数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 6
   },
   "cross_window_group_to_private_enabled": {
     "description": "跨窗口 群→私聊",
@@ -1387,37 +1396,37 @@
     "description": "总结触发事件数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 8
   },
   "summary_trigger_interval_minutes": {
     "description": "总结触发间隔（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 30
   },
   "summary_max_events_per_summary": {
     "description": "单批最大事件数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 40
   },
   "summary_max_input_chars": {
     "description": "总结输入最大字数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 6000
   },
   "summary_max_summary_chars": {
     "description": "总结输出最大字数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 1200
   },
   "summary_evidence_events": {
     "description": "总结证据事件数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 12
   },
   "summary_coalesce_quiet_seconds": {
     "description": "总结合并静默秒数",
@@ -1429,31 +1438,31 @@
     "description": "总结合并最长等待秒数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 600
   },
   "summary_max_retries": {
     "description": "总结最大重试次数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 3
   },
   "summary_retry_backoff_seconds": {
     "description": "总结重试退避秒数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 60
   },
   "summary_max_calls_per_session_hour": {
     "description": "每会话每小时总结上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 24
   },
   "summary_max_concurrent_calls": {
     "description": "总结并发上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 1
   },
   "summary_daily_max_calls": {
     "description": "总结每日调用上限",
@@ -1471,13 +1480,13 @@
     "description": "总结失败熔断阈值",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 5
   },
   "summary_quarantine_auto_retry_days": {
     "description": "隔离自动重试天数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 7
   },
   "summary_worthiness_gate_enabled": {
     "description": "总结价值门控",
@@ -1495,7 +1504,7 @@
     "description": "自身体验最大字数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 200
   },
   "summary_topic_segmentation_enabled": {
     "description": "话题分段",
@@ -1519,19 +1528,19 @@
     "description": "每批最大断言数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 6
   },
   "write_min_confidence": {
     "description": "写入最低置信度",
     "type": "float",
     "hint": "",
-    "default": 0
+    "default": 0.55
   },
   "write_dedup_similarity": {
     "description": "写入去重相似度",
     "type": "float",
     "hint": "",
-    "default": 0
+    "default": 0.85
   },
   "sensitive_redaction_enabled": {
     "description": "敏感数据脱敏",
@@ -1549,25 +1558,25 @@
     "description": "检索模式",
     "type": "string",
     "hint": "",
-    "default": ""
+    "default": "auto"
   },
   "retrieval_top_k": {
     "description": "检索条数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 8
   },
   "retrieval_max_chars": {
     "description": "检索结果最大字数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 4000
   },
   "retrieval_max_item_chars": {
     "description": "单条记忆最大字数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 240
   },
   "retrieval_embedding_enabled": {
     "description": "启用向量检索",
@@ -1579,25 +1588,25 @@
     "description": "向量权重",
     "type": "float",
     "hint": "",
-    "default": 0
+    "default": 0.55
   },
   "retrieval_embedding_top_k": {
     "description": "向量候选数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 32
   },
   "retrieval_embedding_score_threshold": {
     "description": "向量相似度阈值",
     "type": "float",
     "hint": "",
-    "default": 0
+    "default": 0.3
   },
   "retrieval_embedding_timeout_ms": {
     "description": "向量检索超时（毫秒）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 2000
   },
   "retrieval_rerank_enabled": {
     "description": "启用重排",
@@ -1609,37 +1618,37 @@
     "description": "重排候选数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 32
   },
   "retrieval_rerank_timeout_ms": {
     "description": "重排超时（毫秒）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 2000
   },
   "retrieval_mmr_redundancy_weight": {
     "description": "MMR 去冗余权重",
     "type": "float",
     "hint": "",
-    "default": 0
+    "default": 0.35
   },
   "retrieval_dedupe_content_ratio": {
     "description": "内容去重阈值",
     "type": "float",
     "hint": "",
-    "default": 0
+    "default": 0.85
   },
   "retrieval_scope_bonus_scale": {
     "description": "作用域加成",
     "type": "float",
     "hint": "",
-    "default": 0
+    "default": 0.2
   },
   "retrieval_keyword_fallback_min_fts_candidates": {
     "description": "关键词回退最少候选",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 80
   },
   "retrieval_recall_latency_budget_ms": {
     "description": "检索延迟预算（毫秒）",
@@ -1675,13 +1684,13 @@
     "description": "召回门槛模式",
     "type": "string",
     "hint": "",
-    "default": ""
+    "default": "auto"
   },
   "recall_gate_timeout_seconds": {
     "description": "召回门槛超时（秒）",
     "type": "float",
     "hint": "",
-    "default": 0
+    "default": 1.2
   },
   "core_memory_enabled": {
     "description": "核心记忆开关",
@@ -1693,13 +1702,13 @@
     "description": "核心记忆最大块数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 12
   },
   "core_max_chars": {
     "description": "核心记忆最大字数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 1200
   },
   "core_max_block_chars": {
     "description": "单块最大字数（0=不限）",
@@ -1717,13 +1726,13 @@
     "description": "自动蒸馏最大块数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 6
   },
   "core_auto_distill_min_salience": {
     "description": "蒸馏最低显著度",
     "type": "float",
     "hint": "",
-    "default": 0
+    "default": 0.45
   },
   "core_llm_management_enabled": {
     "description": "LLM 管理核心记忆",
@@ -1735,7 +1744,7 @@
     "description": "核心记忆管理模式",
     "type": "string",
     "hint": "",
-    "default": ""
+    "default": "explicit_only"
   },
   "core_include_updated_date": {
     "description": "核心记忆附带更新日期",
@@ -1747,7 +1756,7 @@
     "description": "核心记忆冻结空闲秒数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 1800
   },
   "core_consolidator_enabled": {
     "description": "核心记忆定期整理",
@@ -1765,7 +1774,7 @@
     "description": "整理回看小时",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 48
   },
   "core_content_filter_patterns": {
     "description": "核心记忆内容过滤",
@@ -1783,19 +1792,19 @@
     "description": "人物卡最大字数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 420
   },
   "persona_memory_max_items": {
     "description": "人物卡最多条数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 6
   },
   "persona_memory_max_item_chars": {
     "description": "人物卡单条最大字数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 90
   },
   "persona_imprint_keep_forever": {
     "description": "印记永久保留",
@@ -1825,7 +1834,7 @@
     "description": "群熟人上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 12
   },
   "memory_injection_enabled": {
     "description": "记忆注入开关",
@@ -1837,19 +1846,19 @@
     "description": "注入条数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 8
   },
   "inject_max_chars": {
     "description": "注入最大字数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 4000
   },
   "inject_max_item_chars": {
     "description": "单条注入最大字数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 240
   },
   "inject_include_raw_events": {
     "description": "注入原始事件",
@@ -1861,7 +1870,7 @@
     "description": "时间聚合最大字数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 3600
   },
   "inject_tone_abstraction_enabled": {
     "description": "语气抽象",
@@ -1891,19 +1900,19 @@
     "description": "鲜明记忆天数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 180
   },
   "vivid_fuzzy_days": {
     "description": "模糊印象天数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 540
   },
   "fuzzy_impression_max_items": {
     "description": "模糊印象最多条数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 2
   },
   "no_recall_hint_enabled": {
     "description": "无召回提示",
@@ -1921,31 +1930,31 @@
     "description": "衰减起始天数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 90
   },
   "decay_idle_days": {
     "description": "闲置衰减天数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 45
   },
   "decay_score_threshold_percent": {
     "description": "衰减分数阈值（%）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 65
   },
   "decay_max_importance_percent": {
     "description": "重要度保护阈值（%）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 74
   },
   "decay_fade_floor_percent": {
     "description": "衰减下限（%）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 25
   },
   "decay_archive_without_summary": {
     "description": "无摘要直接归档",
@@ -1957,19 +1966,19 @@
     "description": "衰减摘要字数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 900
   },
   "decay_scan_limit": {
     "description": "衰减扫描条数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 2000
   },
   "decay_interval_hours": {
     "description": "衰减间隔（小时）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 24
   },
   "backup_enabled": {
     "description": "记忆备份",
@@ -1981,37 +1990,37 @@
     "description": "备份保留天数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 7
   },
   "backup_max_total_mb": {
     "description": "备份总大小上限（MB）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 512
   },
   "retention_raw_event_days": {
     "description": "原始事件保留天数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 30
   },
   "retention_summarized_timeline_days": {
     "description": "时间线保留天数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 30
   },
   "retention_injection_log_days": {
     "description": "注入日志保留天数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 14
   },
   "wal_checkpoint_interval_seconds": {
     "description": "WAL checkpoint 间隔（秒）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 1800
   },
   "reinforcement_heat_decay_enabled": {
     "description": "强化热衰减",
@@ -2023,7 +2032,7 @@
     "description": "强化半衰期（天）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 30
   },
   "memory_tools_enabled": {
     "description": "记忆工具总开关",
@@ -2083,43 +2092,43 @@
     "description": "画像最少证据",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 2
   },
   "portrait_daily_success_limit": {
     "description": "画像每日成功上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 3
   },
   "portrait_daily_attempt_limit": {
     "description": "画像每日尝试上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 6
   },
   "portrait_update_window_start_hour": {
     "description": "画像更新窗口开始",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 3
   },
   "portrait_update_window_end_hour": {
     "description": "画像更新窗口结束",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 5
   },
   "portrait_usage_min_confidence": {
     "description": "画像使用最低置信度",
     "type": "float",
     "hint": "",
-    "default": 0
+    "default": 0.75
   },
   "portrait_inferred_freshness_days": {
     "description": "推断新鲜度天数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 90
   },
   "history_import_enabled": {
     "description": "历史导入",
@@ -2149,13 +2158,13 @@
     "description": "知识图谱最大节点",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 200
   },
   "knowledge_graph_inject_limit": {
     "description": "知识图谱注入条数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 3
   },
   "__group__E. 主动消息与群聊": {
     "description": "═══ E. 主动消息与群聊 ═══",
@@ -2175,13 +2184,13 @@
     "description": "人物卡/画像注入预算",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 300
   },
   "inject_cross_session_block_tokens": {
     "description": "跨会话近况注入预算",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 200
   },
   "inject_enabled": {
     "description": "启用状态注入",
@@ -2193,49 +2202,49 @@
     "description": "动态注入总 token 预算",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 3500
   },
   "inject_state_block_tokens": {
     "description": "状态块 token 上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 200
   },
   "inject_relationship_block_tokens": {
     "description": "关系块 token 上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 150
   },
   "inject_core_memory_block_tokens": {
     "description": "核心记忆块 token 上限（M2）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 600
   },
   "inject_memory_block_tokens": {
     "description": "记忆块 token 上限（M2）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 800
   },
   "inject_open_loop_block_tokens": {
     "description": "未完成话题块 token 上限（M2）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 200
   },
   "inject_recent_block_tokens": {
     "description": "最近事件块 token 上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 300
   },
   "inject_activity_context": {
     "description": "当前活动注入粒度",
     "type": "string",
     "hint": "off / short / medium / full",
-    "default": ""
+    "default": "medium"
   },
   "prompt_blocks_enabled": {
     "description": "启用动态注入块",
@@ -2283,7 +2292,7 @@
     "description": "注入调试日志最大字符",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 12000
   },
   "__group__G. 桥接 / 面板 / 日志": {
     "description": "═══ G. 桥接 / 面板 / 日志 ═══",
@@ -2308,7 +2317,7 @@
     "description": "外部接口监听地址",
     "type": "string",
     "hint": "",
-    "default": ""
+    "default": "127.0.0.1"
   },
   "external_api_port": {
     "description": "外部接口端口",
@@ -2332,7 +2341,7 @@
     "description": "面板路由前缀",
     "type": "string",
     "hint": "",
-    "default": ""
+    "default": "/astrbot_plugin_humanoid_companion"
   },
   "log_injection": {
     "description": "日志：注入",
@@ -2404,25 +2413,25 @@
     "description": "主动活跃度（0-100）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 42
   },
   "heartbeat_min_minutes": {
     "description": "心跳最小间隔（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 6
   },
   "heartbeat_max_minutes": {
     "description": "心跳最大间隔（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 18
   },
   "urge_refill_hours": {
     "description": "主动冲动回填周期（小时）",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 1.0
   },
   "recent_talk_minutes": {
     "description": "刚聊过多久内不主动（分钟，0=不启用）",
@@ -2434,61 +2443,61 @@
     "description": "两次主动消息最小间隔（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 20
   },
   "hard_gap_minutes": {
     "description": "硬最小间隔（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 5
   },
   "max_gap_minutes": {
     "description": "两次主动消息最大间隔（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 1440
   },
   "gap_jitter_low": {
     "description": "间隔抖动下限",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 0.5
   },
   "gap_jitter_high": {
     "description": "间隔抖动上限",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 3.0
   },
   "hourly_sends_cap": {
     "description": "每小时主动消息上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 16
   },
   "daily_sends_cap": {
     "description": "每日主动消息上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 30
   },
   "user_cooldown_minutes": {
     "description": "对同一用户的冷却（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 15
   },
   "max_sends_per_round": {
     "description": "每轮心跳最多发送目标数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 4
   },
   "batch_send_concurrency": {
     "description": "批量发送并发数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 3
   },
   "weekend_boost": {
     "description": "周末活跃度加成",
@@ -2506,7 +2515,7 @@
     "description": "回复率统计窗口（小时）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 2
   },
   "silent_giveup_days": {
     "description": "连续不回复多少天停止主动（0=不启用）",
@@ -2518,13 +2527,13 @@
     "description": "安静时段开始小时",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 23
   },
   "quiet_end": {
     "description": "安静时段结束小时",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 7
   },
   "respect_user_rhythm": {
     "description": "尊重用户作息（活跃时段才发）",
@@ -2542,37 +2551,37 @@
     "description": "早安窗口开始",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 7
   },
   "greeting_morning_end": {
     "description": "早安窗口结束",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 11
   },
   "greeting_midday_start": {
     "description": "午间窗口开始",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 12
   },
   "greeting_midday_end": {
     "description": "午间窗口结束",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 14
   },
   "greeting_night_start": {
     "description": "晚安窗口开始",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 21
   },
   "greeting_night_end": {
     "description": "晚安窗口结束",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 24
   },
   "followup_enabled": {
     "description": "追话（对方没回）",
@@ -2584,25 +2593,25 @@
     "description": "轻探间隔（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 3
   },
   "followup_after_minutes": {
     "description": "追话间隔（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 5
   },
   "followup_max_minutes": {
     "description": "追话最长回看（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 180
   },
   "followup_cooldown_minutes": {
     "description": "追话冷却（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 20
   },
   "continue_enabled": {
     "description": "接话（自己话没说完）",
@@ -2614,13 +2623,13 @@
     "description": "接话间隔（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 2
   },
   "continue_window_hours": {
     "description": "接话回看窗口（小时）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 12
   },
   "cue_followup": {
     "description": "由头跟进（约定/承诺到点）",
@@ -2638,13 +2647,13 @@
     "description": "冲动型每日上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 2
   },
   "impulse_cooldown_minutes": {
     "description": "冲动型冷却（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 180
   },
   "loop_enabled": {
     "description": "未完成话题回访",
@@ -2656,13 +2665,13 @@
     "description": "回访最短间隔（小时）",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 2.0
   },
   "loop_max_hours": {
     "description": "回访最长间隔（小时）",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 20.0
   },
   "closer_enabled": {
     "description": "收尾消息",
@@ -2674,7 +2683,7 @@
     "description": "收尾触发（小时）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 3
   },
   "closing_guard_enabled": {
     "description": "收尾保护",
@@ -2686,7 +2695,7 @@
     "description": "收尾保护窗口（秒）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 1800
   },
   "closing_guard_prompt_enabled": {
     "description": "收尾保护提示",
@@ -2722,37 +2731,37 @@
     "description": "自动特别关心的最低好感",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 55
   },
   "special_care_min_turns": {
     "description": "自动特别关心的最少回合",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 100
   },
   "special_care_min_messages": {
     "description": "自动特别关心的最少消息数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 60
   },
   "special_care_gap_minutes": {
     "description": "特别关心间隔（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 20
   },
   "special_care_daily_cap": {
     "description": "特别关心每日上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 15
   },
   "special_care_hourly_cap": {
     "description": "特别关心每小时上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 6
   },
   "special_care_ignore_quiet": {
     "description": "特别关心可越过安静时段",
@@ -2764,19 +2773,19 @@
     "description": "亲密主动所需好感",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 70
   },
   "intimacy_libido_rise": {
     "description": "亲密主动所需性欲涨幅",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 6.0
   },
   "intimacy_cooldown_hours": {
     "description": "亲密主动冷却（小时）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 24
   },
   "planning_enabled": {
     "description": "候选规划开关",
@@ -2800,13 +2809,13 @@
     "description": "精力低于此值不主动",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 10
   },
   "skip_cooldown_minutes": {
     "description": "跳过冷却（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 5
   },
   "remedy_retry_enabled": {
     "description": "校验失败补救重试",
@@ -2818,19 +2827,19 @@
     "description": "补救重试次数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 2
   },
   "anchor_repeat_cooldown_hours": {
     "description": "同由头重复冷却（小时）",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 2.0
   },
   "generate_mode": {
     "description": "生成模式：wake / direct / simulated",
     "type": "string",
     "hint": "",
-    "default": ""
+    "default": "wake"
   },
   "simulated_message_enabled": {
     "description": "模拟消息（不实际发送）",
@@ -2854,7 +2863,7 @@
     "description": "主动消息最大字数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 120
   },
   "allow_burst": {
     "description": "允许连发多段",
@@ -2866,19 +2875,19 @@
     "description": "分段最小间隔（秒）",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 1.2
   },
   "part_interval_max_seconds": {
     "description": "分段最大间隔（秒）",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 4.0
   },
   "wake_history_mode": {
     "description": "wake 提示写回历史方式：strip / inworld / keep",
     "type": "string",
     "hint": "",
-    "default": ""
+    "default": "strip"
   },
   "persist_proactive_history": {
     "description": "主动消息写回会话历史",
@@ -2914,13 +2923,13 @@
     "description": "主动消息注入上下文条数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 8
   },
   "topic_memory_count": {
     "description": "主动消息注入主题记忆条数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 8
   },
   "group_flow_enabled": {
     "description": "群聊跟话（说过话后关注窗口）",
@@ -2938,7 +2947,7 @@
     "description": "读空气最小间隔（秒）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 60
   },
   "group_interject_others": {
     "description": "允许在别人对话中插话",
@@ -2956,37 +2965,37 @@
     "description": "群聊关注窗口（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 8
   },
   "flow_min_gap_seconds": {
     "description": "群聊跟话最小间隔（秒）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 90
   },
   "flow_hold_seconds": {
     "description": "自己说完后静默（秒）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 120
   },
   "flow_max_replies_per_window": {
     "description": "关注窗口内最多回复",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 3
   },
   "flow_hourly_cap": {
     "description": "群聊跟话每小时上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 6
   },
   "flow_ignored_exit": {
     "description": "连续被忽略退出阈值",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 2
   },
   "group_silence_followup_enabled": {
     "description": "群聊冷场跟进",
@@ -2998,7 +3007,7 @@
     "description": "冷场跟进间隔（分钟）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 10
   },
   "group_icebreak_enabled": {
     "description": "群聊破冰",
@@ -3010,13 +3019,13 @@
     "description": "群安静多久后破冰（小时）",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 1.0
   },
   "icebreak_daily_cap": {
     "description": "破冰每日上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 2
   },
   "group_topic_enabled": {
     "description": "群话题发起",
@@ -3028,19 +3037,19 @@
     "description": "群话题最小间隔（小时）",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 2.5
   },
   "group_topic_daily_cap": {
     "description": "群话题每日上限",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 1
   },
   "group_topic_max_segments": {
     "description": "群话题最多段数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 2
   },
   "group_daily_total_cap": {
     "description": "群主动消息每日总上限（0=不限）",
@@ -3064,25 +3073,25 @@
     "description": "跨 bot 错峰间隔（秒）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 120
   },
   "group_event_dedup_hours": {
     "description": "群事件去重（小时）",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 12.0
   },
   "group_topic_dedup_hours": {
     "description": "群话题去重（小时）",
     "type": "float",
     "hint": "",
-    "default": 0.0
+    "default": 6.0
   },
   "group_message_retention_days": {
     "description": "群消息保留天数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 30
   },
   "group_closeout_enabled": {
     "description": "群聊收口",
@@ -3094,19 +3103,19 @@
     "description": "收口窗口（秒）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 300
   },
   "group_closeout_threshold": {
     "description": "收口阈值",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 3
   },
   "group_closeout_cooldown_seconds": {
     "description": "收口冷却（秒）",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 900
   },
   "group_ref_lib_enabled": {
     "description": "群参考样本库",
@@ -3118,13 +3127,13 @@
     "description": "群参考样本数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 30
   },
   "group_ref_prompt_count": {
     "description": "群参考注入条数",
     "type": "int",
     "hint": "",
-    "default": 0
+    "default": 8
   },
   "owner_only_commands": {
     "description": "仅所有者可执行管理命令",
@@ -3154,6 +3163,6 @@
     "description": "初始目标平台",
     "type": "string",
     "hint": "",
-    "default": ""
+    "default": "aiocqhttp"
   }
 }

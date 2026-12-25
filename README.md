@@ -1,6 +1,6 @@
 # astrbot_plugin_humanoid_companion（拟人陪伴）
 
-AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.4（M4）**。
+AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.5（M4 + 正式默认值）**。
 
 > 设计文档：[docs/DESIGN.md](docs/DESIGN.md)；记忆方案：[docs/M2_MEMORY.md](docs/M2_MEMORY.md)；主动消息：[docs/M3_PROACTIVE.md](docs/M3_PROACTIVE.md)；面板与桥接：[docs/M4_PANEL_BRIDGE.md](docs/M4_PANEL_BRIDGE.md)；变更记录：[CHANGELOG.md](CHANGELOG.md)
 
@@ -11,9 +11,10 @@ AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪
 | M1 | `1.0.0-beta.1` | 插件骨架、角色卡/关系/情绪/精力/身体/日程/心理层、状态注入、命令组、lili_state 迁移 | ✅ 已完成 |
 | M2 | `1.0.0-beta.2` | 记忆子系统：跨会话记忆（跨群聊/群私互通/显式披露）、捕获/守卫/总结/断言/检索/注入/核心/人物卡/画像/未完成/维护/工具/历史导入/知识图谱（默认关） | ✅ 已完成 |
 | M3 | `1.0.0-beta.3` | 主动消息与群聊（冲动/候选/闸门/预算/节奏/校验/投递账本/wake 驱动/群聊 flow/icebreak/topic/诊断） | ✅ 已完成 |
-| M4 | `1.0.0-beta.4` | Web 面板、桥接 API、导入导出、预设、发布文档 | ✅ 当前 |
+| M4 | `1.0.0-beta.4` | Web 面板、桥接 API、导入导出、预设、发布文档 | ✅ 已完成 |
+| 默认值 | `1.0.0-beta.5` | 统一设置 518 项正式默认值（按推荐值写入 schema 与 `INTERNAL_DEFAULTS`） | ✅ 当前 |
 
-M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/companion export|import|bridge`、`/companion memory export`、AstrBot 插件页「拟人陪伴面板」可用）；M1–M4 全部完成。
+M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/companion export|import|bridge`、`/companion memory export`、AstrBot 插件页「拟人陪伴面板」可用）；M1–M4 全部完成。`1.0.0-beta.5` 按 `docs/DEFAULTS_REVIEW.md` 的推荐值统一设置全部 518 项默认值（`SCHEMA_DEFAULTS_FILLED = True`）。
 
 ## 环境要求
 
@@ -37,15 +38,13 @@ M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/co
 
 `data/`、`*.db`、`backups/`、`exports/` 已在 `.gitignore` 中忽略，不会进入仓库。
 
-## 配置默认值策略（当前阶段）
+## 配置默认值策略
 
-按约定，**所有配置项先留空**（`_conf_schema.json` 中默认值为空），插件内部有一份内置默认值（见 `core/defaults.py`），空值 = 用内置默认值；用户一旦在 WebUI 里填写，就优先生效。
+**`1.0.0-beta.5` 起：`_conf_schema.json` 已按推荐值写入全部 518 项默认值**（`SCHEMA_DEFAULTS_FILLED = True`，`core/defaults.py` 末尾 `_USER_DEFAULTS` 同步 `INTERNAL_DEFAULTS`），WebUI 里直接可见并修改，开箱即用。
 
-注意两个例外/约定：
-
-- **布尔开关**（`enabled`、`allow_erotic_content`、`enable_lewdness`、`jargon_enabled`、`memory_cross_group_enabled` 等共 114 个内部默认为 `true` 的键）：schema 默认值先填为 `true`，这样在 WebUI 里关掉才会真正生效（否则 `false` 与空值无法区分）。其余类型（字符串/数字/列表/对象）默认值仍全部为空。
-- 等整个版本功能完成后再统一设置正式默认值，届时只需改 `_conf_schema.json` 与 `core/defaults.py` 的 `INTERNAL_DEFAULTS`。
-- **填写清单**：[docs/DEFAULTS_REVIEW.md](docs/DEFAULTS_REVIEW.md)（或 `docs/defaults_review.json`）列出全部 518 项的内置默认、推荐值、推荐理由与「你的填写」列；填好后运行 `TZ=Asia/Shanghai python scripts/apply_defaults.py`（或 `--from-md docs/DEFAULTS_REVIEW.md`）即可统一写入 `_conf_schema.json` + `core/defaults.py` 并置 `SCHEMA_DEFAULTS_FILLED = True`（`--dry-run` 可先预览）。清单由 `scripts/gen_defaults_review.py` 生成。
+- **填写/复核清单**：[docs/DEFAULTS_REVIEW.md](docs/DEFAULTS_REVIEW.md)（或 `docs/defaults_review.json`）列出全部 518 项的内置默认、推荐值、推荐理由与「你的填写」列。
+- **改默认值**：编辑清单或 JSON，然后运行 `TZ=Asia/Shanghai python scripts/apply_defaults.py`（或 `--from-md docs/DEFAULTS_REVIEW.md`）即可统一重写 `_conf_schema.json` + `core/defaults.py`（`--dry-run` 可先预览）。清单由 `scripts/gen_defaults_review.py` 生成。
+- 历史阶段（M1–M4）：schema 默认值曾按约定留空、由 `INTERNAL_DEFAULTS` 兜底；布尔开关当时先在 schema 填 `true` 以便在 WebUI 关闭。现在两者已一致。
 
 完整 518 个配置项见 `_conf_schema.json`，分组为：A 基础与模型（20）、B 角色与人设（61）、C 生活与状态（95）、D 记忆与知识（179）、E 主动消息与群聊（130）、F 注入与编排（19）、G 桥接/面板/日志（14）。
 
