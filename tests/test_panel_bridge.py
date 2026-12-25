@@ -505,3 +505,93 @@ def test_panel_view_html_has_single_body_and_script_close_tags():
     assert "</body" not in script_body
     assert "</script" not in script_body
     assert "<!--" not in script_body
+
+
+# ---------------------------------------------------------------------- 配置页中文说明 / 模型下拉
+class _FakeProvider:
+    def __init__(self, pid, model, typ="openai_chat_completion"):
+        self.provider_config = {"id": pid, "model": model, "type": typ}
+        self._model = model
+        self._pid = pid
+
+    def get_model(self):
+        return self._model
+
+    def meta(self):
+        return types.SimpleNamespace(id=self._pid, model=self._model, type="openai_chat_completion", provider_type="chat")
+
+
+class _ProviderContext(FakeContext):
+    def __init__(self):
+        super().__init__()
+        self._chat = [_FakeProvider("deepseek/flash", "deepseek-flash"), _FakeProvider("qw/qwen", "qwen3.8")]
+        self._embed = [_FakeProvider("emb/bge", "bge-m3", "embedding")]
+        self._rerank = [_FakeProvider("rr/bge", "bge-reranker", "rerank")]
+
+    def get_all_providers(self):
+        return list(self._chat)
+
+    def get_all_embedding_providers(self):
+        return list(self._embed)
+
+    def get_all_rerank_providers(self):
+        return list(self._rerank)
+
+    def get_using_provider(self, umo=None):
+        return self._chat[0]
+
+
+def test_panel_config_shows_chinese_description_and_provider_dropdown(tmp_path, clock):
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    plugin.context = _ProviderContext()
+    panel = plugin.panel
+
+    cfg = panel.config_view(search="memory_enabled")
+    assert cfg["ok"] is True
+    item = [i for i in cfg["items"] if i["key"] == "memory_enabled"][0]
+    assert item["description"] == "记忆模块总开关"
+    assert "hint" in item
+
+    # 用中文说明也能搜到键
+    by_cn = panel.config_view(search="记忆模块总开关")
+    assert any(i["key"] == "memory_enabled" for i in by_cn["items"])
+
+    # 模型相关键带 provider_kind，并返回 AstrBot 已接入模型列表
+    provs = cfg["providers"]
+    assert provs["available"] is True
+    assert [p["id"] for p in provs["chat"]] == ["deepseek/flash", "qw/qwen"]
+    assert provs["chat"][0]["label"].startswith("deepseek/flash")
+    assert [p["id"] for p in provs["embedding"]] == ["emb/bge"]
+    assert [p["id"] for p in provs["rerank"]] == ["rr/bge"]
+    assert provs["current_chat"] == "deepseek/flash"
+
+    pk = panel.config_view(search="proactive_llm_provider_id")
+    pit = [i for i in pk["items"] if i["key"] == "proactive_llm_provider_id"][0]
+    assert pit["provider_kind"] == "chat"
+    emb = [i for i in panel.config_view(search="memory_embedding_provider_id")["items"]
+           if i["key"] == "memory_embedding_provider_id"][0]
+    assert emb["provider_kind"] == "embedding"
+    rr = [i for i in panel.config_view(search="memory_rerank_provider_id")["items"]
+          if i["key"] == "memory_rerank_provider_id"][0]
+    assert rr["provider_kind"] == "rerank"
+
+    # 没有 AstrBot context 时降级为空列表，不影响配置读取
+    plugin.context = None
+    cfg2 = panel.config_view(search="memory_enabled")
+    assert cfg2["providers"]["available"] is False
+    assert cfg2["providers"]["chat"] == []
+
+
+def test_panel_view_html_renders_description_and_provider_select():
+    from pathlib import Path
+
+    html = (Path(__file__).resolve().parents[1] / "views" / "panel" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    # 键名后跟中文说明
+    assert 'class="cfg-key"' in html and 'class="cfg-desc"' in html and "it.description" in html
+    # 模型/供应商键渲染为下拉框
+    assert "provider_kind" in html
+    assert "state.providers" in html
+    assert "（自动 / 跟随当前" in html

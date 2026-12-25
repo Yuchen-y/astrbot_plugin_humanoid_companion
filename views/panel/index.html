@@ -40,6 +40,10 @@
   .toast.show { opacity:1; }
   .cfg-item { display:grid; grid-template-columns:minmax(180px,1.2fr) minmax(120px,1fr) auto; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); }
   .cfg-item .meta { color:var(--muted); font-size:12px; }
+  .cfg-name { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px; }
+  .cfg-key { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12px; color:var(--muted); }
+  .cfg-desc { font-weight:600; }
+  .cfg-hint { color:var(--muted); }
   pre { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; overflow:auto; max-height:300px; }
 </style>
 </head>
@@ -125,7 +129,7 @@
   }
   const bridge = await waitForBridge(8000);
   const $ = (id) => document.getElementById(id);
-  const state = { cfgItems: [], cfgDirty: {} };
+  const state = { cfgItems: [], cfgDirty: {}, providers: {} };
 
   function toast(msg, isErr) {
     const el = $("toast");
@@ -253,6 +257,25 @@
     const key = item.key;
     const val = item.value;
     const cls = "cfg-" + key;
+    // 模型 / 供应商配置：优先用后端给的 provider_kind，其次按键名推断
+    const kind = item.provider_kind || (/provider_id$/.test(key)
+      ? (key.indexOf("rerank") >= 0 ? "rerank" : key.indexOf("embedding") >= 0 ? "embedding" : "chat") : "");
+    if (kind) {
+      const list = (state.providers && state.providers[kind]) || [];
+      if (list.length) {
+        const cur = String(val == null ? "" : val);
+        const autoLabel = "（自动 / 跟随当前" + (kind === "chat" && state.providers.current_chat ? "：" + state.providers.current_chat : "") + "）";
+        const opts = ['<option value=""' + (!cur ? " selected" : "") + ">" + esc(autoLabel) + "</option>"];
+        let found = false;
+        list.forEach((p) => {
+          const id = String(p.id || "");
+          if (id === cur) found = true;
+          opts.push('<option value="' + esc(id) + '"' + (id === cur ? " selected" : "") + ">" + esc(p.label || id) + "</option>");
+        });
+        if (cur && !found) opts.push('<option value="' + esc(cur) + '" selected>' + esc(cur) + "（当前值）</option>");
+        return '<select class="' + cls + '" data-key="' + esc(key) + '">' + opts.join("") + "</select>";
+      }
+    }
     if (item.enum) {
       return '<select class="' + cls + '" data-key="' + esc(key) + '">' +
         item.enum.map((o) => '<option value="' + esc(o) + '"' + (String(o) === String(val) ? " selected" : "") + ">" + esc(o) + "</option>").join("") +
@@ -284,11 +307,17 @@
       }
       state.cfgItems = d.items || [];
       state.cfgDirty = {};
+      state.providers = d.providers || {};
       $("cfg-issues").innerHTML = (d.issues || []).length
         ? '<div class="warn">配置校验：' + d.issues.map((i) => esc(i.key + "：" + i.message)).join("；") + "</div>" : "";
       box.innerHTML = state.cfgItems.map((it) =>
-        '<div class="cfg-item"><div><div>' + esc(it.key) + '</div><div class="meta">' + esc(it.group) + " · " + esc(it.type) +
-        (it.range ? " · 范围 " + esc(JSON.stringify(it.range)) : "") + (it.explicit ? " · 已显式设置" : "") + "</div></div>" +
+        '<div class="cfg-item"><div><div class="cfg-name"><span class="cfg-key">' + esc(it.key) + "</span>" +
+        (it.description ? '<span class="cfg-desc">' + esc(it.description) + "</span>" : "") + "</div>" +
+        '<div class="meta">' + esc(it.group) + " · " + esc(it.type) +
+        (it.range ? " · 范围 " + esc(JSON.stringify(it.range)) : "") + (it.explicit ? " · 已显式设置" : "") +
+        (it.provider_kind && (state.providers[it.provider_kind] || []).length
+          ? " · 可选 " + (state.providers[it.provider_kind] || []).length + " 个 AstrBot 模型" : "") +
+        (it.hint ? ' · <span class="cfg-hint">' + esc(it.hint) + "</span>" : "") + "</div></div>" +
         '<div>' + cfgInput(it) + '</div><div class="meta">默认：' + esc(JSON.stringify(it["default"])) + "</div></div>"
       ).join("") || '<div class="muted">没有匹配的配置项</div>';
       box.querySelectorAll("input,select").forEach((el) => {

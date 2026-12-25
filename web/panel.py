@@ -21,7 +21,84 @@ PLUGIN_NAME = "astrbot_plugin_humanoid_companion"
 # 配置里这些片段视为敏感，读接口一律打码
 _SECRET_PARTS = ("token", "secret", "password", "api_key", "cookie")
 
-_VERSION = "1.0.0-beta.7"
+_VERSION = "1.0.0-beta.8"
+
+# 这些配置键的值是 AstrBot 的 provider id，面板里应渲染成下拉框而不是手动输入
+_PROVIDER_KEY_KINDS = {
+    "llm_provider_id": "chat",
+    "llm_fallback_provider_id": "chat",
+    "life_llm_provider_id": "chat",
+    "memory_llm_provider_id": "chat",
+    "proactive_llm_provider_id": "chat",
+    "embedding_provider_id": "embedding",
+    "memory_embedding_provider_id": "embedding",
+    "rerank_provider_id": "rerank",
+    "memory_rerank_provider_id": "rerank",
+}
+
+_SCHEMA_META_CACHE: dict[str, Any] = {"path": "", "mtime": 0.0, "data": {}}
+
+
+def _schema_meta() -> dict[str, dict[str, str]]:
+    """读取 `_conf_schema.json`，返回 {key: {"description": 中文说明, "hint": 提示}}（按 mtime 缓存）。"""
+    path = Path(__file__).resolve().parent.parent / "_conf_schema.json"
+    try:
+        st = path.stat()
+    except Exception:
+        return {}
+    cache = _SCHEMA_META_CACHE
+    if cache.get("path") == str(path) and cache.get("mtime") == st.st_mtime and cache.get("data"):
+        return cache["data"]
+    out: dict[str, dict[str, str]] = {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        raw = {}
+    if isinstance(raw, dict):
+        for k, v in raw.items():
+            if str(k).startswith("__group__") or not isinstance(v, dict):
+                continue
+            out[str(k)] = {
+                "description": str(v.get("description") or ""),
+                "hint": str(v.get("hint") or ""),
+            }
+    cache.update({"path": str(path), "mtime": st.st_mtime, "data": out})
+    return out
+
+
+def _provider_entry(provider: Any) -> dict[str, str]:
+    """把一个 AstrBot provider 实例转成下拉框用的条目。"""
+    pid = model = typ = ptype = ""
+    try:
+        meta_fn = getattr(provider, "meta", None)
+        if callable(meta_fn):
+            m = meta_fn()
+            pid = str(getattr(m, "id", "") or "")
+            model = str(getattr(m, "model", "") or "")
+            typ = str(getattr(m, "type", "") or "")
+            ptype = str(getattr(m, "provider_type", "") or "")
+    except Exception:
+        pass
+    pcfg = getattr(provider, "provider_config", None)
+    if not isinstance(pcfg, dict):
+        pcfg = {}
+    if not pid:
+        pid = str(pcfg.get("id") or "")
+    if not model:
+        try:
+            getter = getattr(provider, "get_model", None)
+            if callable(getter):
+                model = str(getter() or "")
+        except Exception:
+            pass
+        if not model:
+            model = str(pcfg.get("model") or "")
+    if not typ:
+        typ = str(pcfg.get("type") or "") or ptype
+    label = pid
+    if model and model != pid:
+        label = f"{pid}（{model}）"
+    return {"id": pid, "model": model, "type": typ, "label": label}
 
 
 def _known_keys() -> set[str]:
@@ -132,6 +209,51 @@ class PanelService:
     @property
     def clock(self) -> Any:
         return getattr(self.plugin, "clock", None)
+
+    @property
+    def context(self) -> Any:
+        return getattr(self.plugin, "context", None)
+
+    # ── 模型 / 供应商 ─────────────────────────────────────────
+    def providers_view(self) -> dict[str, Any]:
+        """列出 AstrBot 已接入的模型供应商（chat / embedding / rerank），供配置页下拉框使用。"""
+        ctx = self.context
+        out: dict[str, Any] = {"available": ctx is not None, "chat": [], "embedding": [], "rerank": []}
+        if ctx is None:
+            return out
+        specs = (
+            ("chat", "get_all_providers"),
+            ("embedding", "get_all_embedding_providers"),
+            ("rerank", "get_all_rerank_providers"),
+        )
+        for kind, fn_name in specs:
+            fn = getattr(ctx, fn_name, None)
+            if not callable(fn):
+                continue
+            items: list[dict[str, str]] = []
+            seen: set[str] = set()
+            try:
+                for p in list(fn() or []):
+                    e = _provider_entry(p)
+                    pid = e["id"]
+                    if not pid or pid in seen:
+                        continue
+                    seen.add(pid)
+                    items.append(e)
+            except Exception:
+                items = []
+            out[kind] = items
+        try:
+            getter = getattr(ctx, "get_using_provider", None)
+            if callable(getter):
+                cur = getter()
+                if cur is not None:
+                    e = _provider_entry(cur)
+                    if e["id"]:
+                        out["current_chat"] = e["id"]
+        except Exception:
+            pass
+        return out
 
     def now(self) -> int:
         clock = self.clock
@@ -453,10 +575,15 @@ class PanelService:
     # ── 配置 ──────────────────────────────────────────────────
     def config_view(self, *, group: str = "", search: str = "") -> dict[str, Any]:
         cfg = self.config
-        out: dict[str, Any] = {"ok": True, "groups": [], "items": [], "issues": []}
+        out: dict[str, Any] = {"ok": True, "groups": [], "items": [], "issues": [], "providers": {}}
         if cfg is None:
             out["error"] = "配置未就绪"
             return out
+        try:
+            out["providers"] = self.providers_view()
+        except Exception:
+            out["providers"] = {}
+        meta = _schema_meta()
         try:
             from ..core.config import ENUMS, RANGES  # type: ignore
             from ..core.defaults import GROUPS, INTERNAL_DEFAULTS, TYPES  # type: ignore
@@ -482,7 +609,10 @@ class PanelService:
             gname = GROUPS.get(key, "")
             if g and gname != g and not gname.startswith(g):
                 continue
-            if s and s not in key.lower() and s not in gname.lower():
+            sm = meta.get(key) or {}
+            desc = str(sm.get("description") or "")
+            hint = str(sm.get("hint") or "")
+            if s and s not in key.lower() and s not in gname.lower() and s not in desc.lower() and s not in hint.lower():
                 continue
             try:
                 value = cfg.get(key)
@@ -497,11 +627,16 @@ class PanelService:
                 "value": value,
                 "default": INTERNAL_DEFAULTS.get(key),
                 "explicit": bool(cfg.is_explicit(key)) if hasattr(cfg, "is_explicit") else False,
+                "description": desc,
+                "hint": hint,
             }
             if key in ENUMS:
                 item["enum"] = list(ENUMS[key])
             if key in RANGES:
                 item["range"] = list(RANGES[key])
+            pkind = _PROVIDER_KEY_KINDS.get(key)
+            if pkind:
+                item["provider_kind"] = pkind
             out["items"].append(item)
         return out
 

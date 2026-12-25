@@ -1,7 +1,19 @@
 # Changelog
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的预发布节奏：
-M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`。
+M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`。
+
+## 1.0.0-beta.8 — 配置页中文说明 + 模型下拉（2026-12-25）
+
+### 新增
+
+- **配置页键名后显示中文说明**：`/panel/config` 的每个 item 新增 `description` / `hint`（取自 `_conf_schema.json`，按文件 mtime 缓存），前端在等宽键名后渲染中文说明，并把 `hint` 与分组/类型/范围/是否显式设置一并放在说明行；搜索框现在同时匹配键名、分组名、中文说明与 hint（可以直接搜「记忆模块总开关」）。
+- **模型/供应商改为下拉选择**：`/panel/config` 返回 `providers`（`{available, chat[], embedding[], rerank[], current_chat}`，由 AstrBot `context.get_all_providers() / get_all_embedding_providers() / get_all_rerank_providers() / get_using_provider()` 实时读取，条目含 `id/model/type/label`）。`llm_provider_id`、`llm_fallback_provider_id`、`life_llm_provider_id`、`memory_llm_provider_id`、`proactive_llm_provider_id`、`embedding_provider_id`、`memory_embedding_provider_id`、`rerank_provider_id`、`memory_rerank_provider_id` 这 9 个键在配置页渲染为 `<select>`：首项「（自动 / 跟随当前：<当前对话模型>）」值为空，其余为 AstrBot 已接入的模型（显示 `id（model）`）；当前值不在列表里时保留为「（当前值）」选项；某类模型未接入（如未配置 embedding）时自动回退为文本输入，仍可手动填写。
+
+### 测试
+
+- 新增 `tests/test_panel_bridge.py::test_panel_config_shows_chinese_description_and_provider_dropdown`（中文说明/中文搜索/provider_kind/三类 provider 列表/current_chat/无 context 降级）与 `test_panel_view_html_renders_description_and_provider_select`。
+- 全套 228 passed。
 
 ## 1.0.0-beta.7 — 面板 HTML 注入修复（2026-12-25）
 
