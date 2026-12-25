@@ -46,13 +46,13 @@ M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/co
 
 ## 配置默认值策略
 
-**`1.0.0-beta.5` 起：`_conf_schema.json` 已按推荐值写入全部 518 项默认值**（`SCHEMA_DEFAULTS_FILLED = True`，`core/defaults.py` 末尾 `_USER_DEFAULTS` 同步 `INTERNAL_DEFAULTS`），WebUI 里直接可见并修改，开箱即用。
+**`1.0.0-beta.5` 起：`_conf_schema.json` 已按推荐值写入全部默认值（`1.0.0-beta.11` 合并后为 543 项）**（`SCHEMA_DEFAULTS_FILLED = True`，`core/defaults.py` 末尾 `_USER_DEFAULTS` 同步 `INTERNAL_DEFAULTS`），WebUI 里直接可见并修改，开箱即用。
 
-- **填写/复核清单**：[docs/DEFAULTS_REVIEW.md](docs/DEFAULTS_REVIEW.md)（或 `docs/defaults_review.json`）列出全部 518 项的内置默认、推荐值、推荐理由与「你的填写」列。
+- **填写/复核清单**：[docs/DEFAULTS_REVIEW.md](docs/DEFAULTS_REVIEW.md)（或 `docs/defaults_review.json`）列出配置项的内置默认、推荐值、推荐理由与「你的填写」列。
 - **改默认值**：编辑清单或 JSON，然后运行 `TZ=Asia/Shanghai python scripts/apply_defaults.py`（或 `--from-md docs/DEFAULTS_REVIEW.md`）即可统一重写 `_conf_schema.json` + `core/defaults.py`（`--dry-run` 可先预览）。清单由 `scripts/gen_defaults_review.py` 生成。
 - 历史阶段（M1–M4）：schema 默认值曾按约定留空、由 `INTERNAL_DEFAULTS` 兜底；布尔开关当时先在 schema 填 `true` 以便在 WebUI 关闭。现在两者已一致。
 
-完整 543 个配置项见 `_conf_schema.json`，分组为：A 基础与模型（20）、B 角色与人设（61）、C 生活与状态（95）、D 记忆与知识（179）、E 主动消息与群聊（130）、F 注入与编排（19）、G 桥接/面板/日志（14），另有合并新增 25 项按域归入各分组（实际分组以 `core/defaults.py` 的 `GROUPS` 为准）。其中 28 个「声明但无运行时代码读取」的键已在 schema 描述里标注「（预留）/（未生效）」，清单见 [docs/CONFIG_UNWIRED.md](docs/CONFIG_UNWIRED.md)；`python scripts/check_config_keys.py` 可校验声明/默认值/接线三方一致。
+完整 543 个配置项见 `_conf_schema.json`，分组为：A 基础与模型（21）、B 角色与人设（65）、C 生活与状态（97）、D 记忆与知识（189）、E 主动消息与群聊（137）、F 注入与编排（20）、G 桥接/面板/日志（14）（实际分组以 `core/defaults.py` 的 `GROUPS` 为准）。其中 28 个「声明但无运行时代码读取」的键已在 schema 描述里标注「（预留）/（未生效）」，清单见 [docs/CONFIG_UNWIRED.md](docs/CONFIG_UNWIRED.md)；`python scripts/check_config_keys.py` 可校验声明/默认值/接线三方一致。
 
 常用项：
 
