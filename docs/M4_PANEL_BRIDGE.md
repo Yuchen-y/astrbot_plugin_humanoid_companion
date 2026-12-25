@@ -76,7 +76,10 @@ result = plugin.bridge.get_state("aiocqhttp:FriendMessage:10001")
 | `/panel/transfer` | GET | 数据目录、导出文件列表、备份状态 |
 | `/panel/diagnostics` | GET | 自检：配置、数据库、完整性、数据目录、记忆、主动消息、LLM 预算、桥接 |
 
-- 页面文件 `views/panel/index.html`，由 `metadata.yaml` 的 `views:` 声明（`name: panel`、`target: plugin_page`），从 AstrBot 插件页打开；页面通过 `window.AstrBotPluginPage.apiGet/apiPost` 访问上述接口，未检测到宿主桥接时显示提示。
+- 页面文件 `views/panel/index.html`，由 `metadata.yaml` 的 `views:` 声明（`name: panel`、`target: plugin_page`），从 AstrBot 插件页打开；页面通过 `window.AstrBotPluginView.apiGet/apiPost`（`AstrBotPluginPage` 为别名）访问上述接口，未检测到宿主桥接时显示提示。
+- **桥接时序（`1.0.0-beta.6` 修复）**：AstrBot 宿主把 `<script src="/api/plugin/page/bridge-sdk.js?asset_token=...">` 追加在 `</body>` 前，位于页面自身脚本之后；因此页面脚本必须是 `<script type="module">`（延迟到解析结束后执行），并在调用前轮询等待 `window.AstrBotPluginView` 就绪 + `await bridge.ready()`。旧的同步内联 `<script>` 会因 `bridge === undefined` 直接落到「未检测到桥接」提示。
+- bridge endpoint 不带插件名、不带前导 `/`（宿主拼成 `/api/v1/plugins/extensions/<plugin>/<endpoint>`，并自行去掉前导 `/`）；页面统一经 `ep()` 归一化。
+- 局域网访问：面板视图与 API 都走 AstrBot Dashboard 的同源路由，局域网 IP 访问 `http://<host>:6185/#/plugin-view/<plugin>/panel` 与本机行为一致（无需额外放行）；若仍显示桥接提示，先刷新页面（响应头 `Cache-Control: no-store`，不会命中缓存），再检查浏览器控制台。
 - `panel_enabled=false` 时仍注册 API（返回 `panel_enabled: false`），页面只显示关闭提示。
 - 敏感配置键（含 `token`/`secret`/`password`/`api_key`/`cookie`）读取时打码为 `***已设置***`。
 
