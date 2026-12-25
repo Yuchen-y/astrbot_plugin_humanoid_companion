@@ -21,7 +21,7 @@ PLUGIN_NAME = "astrbot_plugin_humanoid_companion"
 # 配置里这些片段视为敏感，读接口一律打码
 _SECRET_PARTS = ("token", "secret", "password", "api_key", "cookie")
 
-_VERSION = "1.0.0-beta.6"
+_VERSION = "1.0.0-beta.7"
 
 
 def _known_keys() -> set[str]:

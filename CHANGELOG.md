@@ -1,7 +1,19 @@
 # Changelog
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的预发布节奏：
-M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`。
+M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`。
+
+## 1.0.0-beta.7 — 面板 HTML 注入修复（2026-12-25）
+
+### 修复
+
+- **面板整页 JS 被当成文本渲染（页面全是乱码/无法配置）**：`1.0.0-beta.6` 的脚本注释里写了「追加在 `</body>` 前」，而 AstrBot 宿主是用 `str.replace("</body>", bridge_tag + "</body>", 1)` 注入 bridge SDK 的——第一个 `</body>` 落在注释里，注入的 `<script src=".../bridge-sdk.js"></script>` 被插进了 `<script type="module">` 内部，其 `</script>` 提前关闭了脚本，之后的 JS 全部按 HTML 文本解析。现已把注释里的标签字面量去掉，并在注释中写明约束。
+- **回归测试**：新增 `tests/test_panel_bridge.py::test_panel_view_html_has_single_body_and_script_close_tags`，断言面板 HTML 全文件只有一个 `</body>`、一个 `</script>`、一个 `<script`，且脚本正文内不含 `</body`、`</script`、`<!--`。
+
+### 说明
+
+- `1.0.0-beta.6` 的远程 tag 保留原样（已被本版本取代）；请使用 `1.0.0-beta.7`。
+- 全套 226 passed。
 
 ## 1.0.0-beta.6 — Web 面板桥接修复（2026-12-25）
 

@@ -1,6 +1,6 @@
 # astrbot_plugin_humanoid_companion（拟人陪伴）
 
-AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.6（M4 + 正式默认值 + 面板桥接修复）**。
+AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.7（M4 + 正式默认值 + 面板桥接修复）**。
 
 > 设计文档：[docs/DESIGN.md](docs/DESIGN.md)；记忆方案：[docs/M2_MEMORY.md](docs/M2_MEMORY.md)；主动消息：[docs/M3_PROACTIVE.md](docs/M3_PROACTIVE.md)；面板与桥接：[docs/M4_PANEL_BRIDGE.md](docs/M4_PANEL_BRIDGE.md)；变更记录：[CHANGELOG.md](CHANGELOG.md)
 
@@ -13,7 +13,8 @@ AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪
 | M3 | `1.0.0-beta.3` | 主动消息与群聊（冲动/候选/闸门/预算/节奏/校验/投递账本/wake 驱动/群聊 flow/icebreak/topic/诊断） | ✅ 已完成 |
 | M4 | `1.0.0-beta.4` | Web 面板、桥接 API、导入导出、预设、发布文档 | ✅ 已完成 |
 | 默认值 | `1.0.0-beta.5` | 统一设置 518 项正式默认值（按推荐值写入 schema 与 `INTERNAL_DEFAULTS`） | ✅ 已完成 |
-| 修复 | `1.0.0-beta.6` | Web 面板视图等待宿主桥接 SDK 就绪（`type="module"` + 轮询 + `bridge.ready()`），修复局域网/本地打开报「未检测到 AstrBotPluginPage 桥接」 | ✅ 当前 |
+| 修复 | `1.0.0-beta.6` | Web 面板视图等待宿主桥接 SDK 就绪（`type="module"` + 轮询 + `bridge.ready()`） | ⚠️ 已被 beta.7 取代 |
+| 修复 | `1.0.0-beta.7` | 移除脚本内误写的 body 结束标签（宿主注入 bridge 标签时会插进 `<script>` 内导致整页 JS 变文本）；面板恢复正常渲染与配置 | ✅ 当前 |
 
 M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/companion export|import|bridge`、`/companion memory export`、AstrBot 插件页「拟人陪伴面板」可用）；M1–M4 全部完成。`1.0.0-beta.5` 按 `docs/DEFAULTS_REVIEW.md` 的推荐值统一设置全部 518 项默认值（`SCHEMA_DEFAULTS_FILLED = True`）。
 
