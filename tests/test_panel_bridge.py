@@ -478,3 +478,30 @@ def test_panel_view_html_waits_for_bridge_and_normalizes_endpoints():
     assert 'replace(/^\\/+/, "")' in html
     # 宿主在 </body> 前追加 bridge SDK script，故本脚本不能同步假设 bridge 已存在
     assert "if (!bridge)" in html
+
+
+def test_panel_view_html_has_single_body_and_script_close_tags():
+    """宿主用 str.replace("</body>", bridge_tag + "</body>", 1) 注入 bridge SDK。
+
+    页面正文（含 JS 注释/字符串）里一旦出现 body 结束标签或 script 结束标签，
+    bridge 标签就会被插进 <script> 内部，其 `</script>` 会提前关闭脚本，
+    导致整页 JS 被当成文本渲染。这里锁死：全文件只能各有一个闭合标签，
+    且都在脚本之后。
+    """
+    from pathlib import Path
+
+    html = (Path(__file__).resolve().parents[1] / "views" / "panel" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert html.count("</body>") == 1
+    assert html.count("</script>") == 1
+    assert html.count("<script") == 1
+    script_start = html.index('<script type="module">')
+    script_end = html.index("</script>")
+    body_end = html.index("</body>")
+    assert script_start < script_end < body_end
+    # 脚本正文内不得出现宿主会匹配的结束标签片段
+    script_body = html[script_start:script_end]
+    assert "</body" not in script_body
+    assert "</script" not in script_body
+    assert "<!--" not in script_body

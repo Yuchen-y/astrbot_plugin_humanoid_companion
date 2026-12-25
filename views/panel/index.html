@@ -109,8 +109,10 @@
 <div class="toast" id="toast"></div>
 <script type="module">
 (async function () {
-  // AstrBot 宿主把 bridge SDK 的 script 标签追加在 </body> 前（位于本脚本之后），
+  // AstrBot 宿主把 bridge SDK 的 script 标签追加在 body 结束标签前（位于本脚本之后），
   // 因此这里用 type="module"（延迟到解析结束后执行）+ 轮询等待 SDK 就绪。
+  // 注意：本文件正文（含注释/字符串）里绝不能出现 body 结束标签或 script 结束标签，
+  // 宿主按字符串替换注入 bridge 标签，出现会破坏 HTML 结构。
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function waitForBridge(timeoutMs) {
     const deadline = Date.now() + (timeoutMs || 8000);
