@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -103,6 +104,72 @@ class SummaryOutcome:
     tokens: int = 0
     model: str = ""
     raw_text: str = ""
+
+
+_PERSON_PREFIXES = ("群内其他成员", "群内成员", "群成员", "群友", "用户", "成员")
+_PERSON_GENERIC = {"用户", "对方", "ta", "TA", "他", "她", "群友", "大家", "群成员", "群内其他成员", "成员"}
+_BOT_TARGET_WORDS = {"你", "bot", "AI", "助手", "自己"}
+
+
+def resolve_person_target(
+    target: str,
+    about: str,
+    *,
+    user_ids: set[str],
+    user_names: dict[str, str],
+    primary_user: str,
+    bot_name: str = "",
+) -> tuple[str, str]:
+    """把 relation_hints 的 target 解析成 (user_id, nickname)。
+
+    - 指向角色（“角色…/你/bot/助手/自己”或 bot_name）的一律忽略；
+    - 先按昵称匹配本窗口发言人，再按文本里的 QQ 号匹配（“用户2956558598”“清清(3499132069)”）；
+    - about=user 或泛称（“用户/对方/TA/群友…”）回落到 primary_user；
+    - 其余无法归属的目标（多为群聊里的路人昵称）跳过，避免全部挂到 primary_user 名下。
+    """
+    t = str(target or "").strip()
+    if not t:
+        return "", ""
+    bot = str(bot_name or "").strip()
+    if t in _BOT_TARGET_WORDS or t.startswith("角色") or (bot and (t == bot or t.startswith(bot))):
+        return "", ""
+    name = t
+    for pref in _PERSON_PREFIXES:
+        if name.startswith(pref):
+            name = name[len(pref):].strip()
+            break
+    name = re.split(r"[（(]", name, 1)[0].strip()
+    uid = ""
+    # 1) 昵称匹配（精确优先，其次包含）
+    if name and name not in _PERSON_GENERIC and len(name) >= 2:
+        for cand, nm in user_names.items():
+            if nm and nm == name:
+                uid = cand
+                break
+        if not uid:
+            for cand, nm in user_names.items():
+                if nm and (nm in name or name in nm):
+                    uid = cand
+                    break
+    # 2) 文本中的 QQ 号（优先本窗口发言人，其次任意显式号码）
+    if not uid:
+        nums = re.findall(r"\d{5,12}", t)
+        for n in nums:
+            if n in user_ids:
+                uid = n
+                break
+        if not uid and nums:
+            uid = nums[0]
+    if not uid and about == "user":
+        uid = primary_user
+    if not uid and name in _PERSON_GENERIC:
+        uid = primary_user
+    if not uid:
+        return "", ""
+    nickname = user_names.get(uid, "") or name
+    if nickname in _PERSON_GENERIC:
+        nickname = ""
+    return uid, nickname
 
 
 class Summarizer:
@@ -497,7 +564,19 @@ class Summarizer:
         to_ts = int(events[-1]["ts"] or 0)
         user_ids = {str(e["user_id"] or "") for e in events if not int(e["is_bot"] or 0)}
         user_ids.discard("")
-        primary_user = next(iter(user_ids), "")
+        # 确定性取「最后一位发言人」作为 primary_user（set 顺序不稳定，旧逻辑随机）
+        primary_user = ""
+        for e in events:
+            if not int(e["is_bot"] or 0) and str(e["user_id"] or ""):
+                primary_user = str(e["user_id"])
+        user_names: dict[str, str] = {}
+        for e in events:
+            uid = str(e["user_id"] or "")
+            if not uid or uid not in user_ids:
+                continue
+            nm = str(e["sender_name"] or "").strip()
+            if nm and uid not in user_names:
+                user_names[uid] = nm
 
         # 先写 summary 记录（事件还没标记）
         sid_summary = self.store.insert_summary(
@@ -618,17 +697,28 @@ class Summarizer:
                 ts=self.now(),
             )
 
-        # 人物线索
+        # 人物线索：按 target 归属到真实 QQ；指向角色/无法归属的跳过
         for hint in (parsed.get("relation_hints") or [])[:4]:
             if not isinstance(hint, dict):
                 continue
             target = str(hint.get("target") or "").strip()
             if not target:
                 continue
+            about = str(hint.get("about") or "").strip().lower()
+            person_id, nickname = resolve_person_target(
+                target,
+                about,
+                user_ids=user_ids,
+                user_names=user_names,
+                primary_user=primary_user,
+                bot_name=self._str("bot_name", ""),
+            )
+            if not person_id:
+                continue
             self.store.upsert_person(
                 role_id,
-                primary_user or target,
-                nickname=target if not primary_user else "",
+                person_id,
+                nickname=nickname,
                 summary=str(hint.get("note") or "")[:200],
                 facts=[f"{hint.get('kind', '')}:{target}"],
                 confidence=0.5,

@@ -2,7 +2,7 @@
 
 > 本项目的开发代码均由 **DeepSeek V4.1 Flash 1214** 编写（模型驱动开发，人工仅做需求与验收）。
 
-AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.20（人物栏修复）**。
+AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.21（人物卡归属修复）**。
 
 > 配置建议先看 **[docs/DEFAULTS_REVIEW.md](docs/DEFAULTS_REVIEW.md)**（内置默认 / 推荐值 / 推荐理由 / 「你的填写」列）。
 
@@ -31,7 +31,8 @@ AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪
 | 日常 | `1.0.0-beta.17` | Web 面板新增「日程」页签：可按角色查看今日日程（各时段活动/地点/状态、当前/下一个活动、手头未完的事、临时事件、生成时间），概览新增「今日日程」卡片点击跳转；新增 `GET /panel/schedule` 接口 | ✅ 已完成 |
 | 主动消息 | `1.0.0-beta.18` | 「主动消息」页新增「等待触发」视图：可视化待发送消息数（在途 wake 消息 + 已到点/未到点的由头）、各目标冲动值与最近一次尝试/跳过原因；`/panel/proactive` 的 `waiting` 结构 | ✅ 已完成 |
 | 修复 | `1.0.0-beta.19` | 群聊不再发出「（不回…）」括号内心戏：群聊提示改为要求只输出 `[SILENT]`，响应阶段识别沉默/整句括号内心戏并清空回复（不发也不记事件）；活动改为默认每轮注入（`inject_activity_mode=always`），让她知道自己在干嘛；记忆摘要用昵称/「用户」而非 QQ 号，并说明不写号码；live 旧记忆中的 `[号码]` 占位已清理 | ✅ 已完成 |
-| 修复 | `1.0.0-beta.20` | 修复 Web「记忆」页「人物」栏恒显示「暂无数据」：面板读取 `memory_people`（`sqlite3.Row`）误用属性访问导致异常被吞；同时摘要写入人物卡时填入 `confidence`/`evidence_count`，live 历史人物行已回填 | ✅ 当前 |
+| 修复 | `1.0.0-beta.20` | 修复 Web「记忆」页「人物」栏恒显示「暂无数据」：面板读取 `memory_people`（`sqlite3.Row`）误用属性访问导致异常被吞；同时摘要写入人物卡时填入 `confidence`/`evidence_count`，live 历史人物行已回填 | ✅ 已完成 |
+| 修复 | `1.0.0-beta.21` | 人物卡归属修正：`relation_hints` 的 `target` 按昵称/QQ 号解析到真实用户，指向角色（角色/你/bot/小鲸鱼）的线索忽略，无法归属的群聊路人跳过，不再全部挂到 primary_user；`primary_user` 改为确定性取最后一位发言人；live 人物卡从关系记忆重建（17 张，备份 `companion_2026-12-28_pre_people_rebuild.db`） | ✅ 当前 |
 
 M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/companion export|import|bridge`、`/companion memory export`、AstrBot 插件页「拟人陪伴面板」可用）；M1–M4 全部完成。`1.0.0-beta.5` 按 `docs/DEFAULTS_REVIEW.md` 的推荐值统一设置全部 518 项默认值（`SCHEMA_DEFAULTS_FILLED = True`）。
 
