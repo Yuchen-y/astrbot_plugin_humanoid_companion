@@ -2405,8 +2405,8 @@
   "inject_activity_mode": {
     "description": "当前活动/日程注入策略",
     "type": "string",
-    "hint": "on_ask（默认）：只在用户问到「在干嘛/今天做了什么/睡了多久」等时，才注入当前活动与日程；always：每轮都注入；never：不注入活动/日程。每轮仍保留「手上还没做完的事」与身体状态。",
-    "default": "on_ask"
+    "hint": "always（默认）：每轮都注入当前活动与日程；on_ask：只在用户问到「在干嘛/今天做了什么/睡了多久」等时，才注入当前活动与日程；never：不注入活动/日程。每轮仍保留「手上还没做完的事」与身体状态。",
+    "default": "always"
   },
   "__group__G. 桥接 / 面板 / 日志": {
     "description": "═══ G. 桥接 / 面板 / 日志 ═══",

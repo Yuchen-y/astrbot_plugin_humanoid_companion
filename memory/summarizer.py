@@ -50,6 +50,44 @@ SUMMARY_SYSTEM = """你是一个长期记忆整理器。把给定的一段对话
 - assertions 最多 6 条，宁缺毋滥。"""
 
 
+def _row_keys(ev: Any) -> tuple[str, ...]:
+    """兼容 sqlite3.Row / dict / 对象的字段名集合。"""
+    try:
+        return tuple(ev.keys())  # type: ignore[attr-defined]
+    except Exception:
+        pass
+    try:
+        return tuple(vars(ev).keys())
+    except Exception:
+        return ()
+
+
+def _row_get(ev: Any, key: str, default: Any = "") -> Any:
+    try:
+        return ev[key]
+    except Exception:
+        pass
+    try:
+        return ev.get(key, default)  # type: ignore[attr-defined]
+    except Exception:
+        pass
+    return getattr(ev, key, default)
+
+
+def _speaker_label(is_bot: Any, sender_name: Any, user_id: Any = "") -> str:
+    """事件说话人标签：用昵称，不把 QQ 号写进摘要提示（避免明文/被脱敏成[号码]）。"""
+    try:
+        bot = int(is_bot or 0)
+    except Exception:
+        bot = 0
+    if bot:
+        return "你(角色)"
+    name = str(sender_name or "").strip()
+    if name:
+        return f"用户「{name}」"
+    return "用户"
+
+
 @dataclass
 class SummaryOutcome:
     ok: bool = False
@@ -244,8 +282,9 @@ class Summarizer:
         _p, _mt, sid = parse_umo(umo)
         channel = "group" if "Group" in str(umo) else "private"
         lines: list[str] = []
-        lines.append(f"会话：{umo}（{'群聊' if channel == 'group' else '私聊'}）")
+        lines.append(f"会话类型：{'群聊' if channel == 'group' else '私聊'}")
         lines.append(f"当前时间：{self.clock.time_text(self.now()) if hasattr(self.clock, 'time_text') else self.now()}")
+        lines.append("说明：用昵称（或「用户」「对方」）指代聊天对象，不要在摘要里写 QQ 号、群号等长数字。")
         if recent:
             lines.append("近期已提取的事实（避免重复）：")
             for r in recent[:8]:
@@ -253,7 +292,7 @@ class Summarizer:
         if cross_ctx:
             lines.append("邻近会话的语境（只作参考，不要把别处的内容写成当前会话发生的事）：")
             for c in cross_ctx[:6]:
-                who = "你" if c.get("is_bot") else f"用户{c.get('sender_id', '')}"
+                who = _speaker_label(c.get("is_bot"), c.get("sender_name"), c.get("sender_id"))
                 lines.append(f"- [{c.get('channel')}] {who}: {truncate(str(c.get('text') or ''), 120)}")
         lines.append("待整理的事件（按时间顺序）：")
         segs = segments if segments else [events]
@@ -261,7 +300,11 @@ class Summarizer:
             if len(segs) > 1:
                 lines.append(f"—— 话题段 {idx + 1} ——")
             for ev in seg:
-                who = "你(角色)" if int(ev["is_bot"] or 0) else f"用户{ev['user_id']}"
+                who = _speaker_label(
+                    ev["is_bot"] if "is_bot" in _row_keys(ev) else 0,
+                    _row_get(ev, "sender_name", ""),
+                    _row_get(ev, "user_id", ""),
+                )
                 t = int(ev["ts"] or 0)
                 text = truncate(str(ev["text"] or ""), 300)
                 lines.append(f"[{t}] {who}: {text}")

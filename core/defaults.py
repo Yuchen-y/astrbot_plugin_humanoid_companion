@@ -2171,7 +2171,7 @@ _V11_DEFAULTS: dict[str, object] = {
     'retrieval_rerank_circuit_threshold': 3,
     'retrieval_rerank_circuit_cooldown_seconds': 300,
     'summary_auto_drain_limit_sessions': 2,
-    'inject_activity_mode': 'on_ask',
+    'inject_activity_mode': 'always',
     "send_retry_attempts": 1,
     "send_retry_interval_seconds": 0.5,
     "platform_breaker_threshold": 3,

@@ -7,7 +7,7 @@
 - 所有块按 token 预算裁剪；超预算时按优先级从低到高丢弃。
 
 P0/P1 强化：
-- P0-3 当前活动“问才报备”（`inject_activity_mode` = on_ask / always / never）；
+- P0-3 当前活动注入（`inject_activity_mode` = always（默认，每轮注入）/ on_ask / never）；
   每轮保留“手上还没做完的事”。
 - P0-4 重放幂等（req/event 标记 + 原文仍在则跳过）；临时块失败依次降级
   contexts → system_prompt（带标记）；单块异常只丢该块；无块不发 PREAMBLE。
@@ -44,6 +44,12 @@ from ..roleplay.state import StateManager
 logger = logging.getLogger("astrbot_plugin_humanoid_companion")
 
 PREAMBLE = "（以下是你此刻的实时状态与感受，请自然地体现在回复里，不要逐条复述，也不要提及这些说明。）"
+
+SILENT_NOTE = (
+    "【是否接话】如果你判断这条消息不需要你接话（话题与你无关、别人之间的播报/签到/刷屏等），"
+    "请只输出 [SILENT]，不要写“（不回…）”“（不说话…）”之类的括号内心戏或解释；"
+    "[SILENT] 会被系统拦截，不会发出。"
+)
 
 ACTIVITY_BUDGET = {"low": 150, "medium": 300, "full": 600}
 
@@ -276,8 +282,8 @@ class InjectBuilder:
 
     # ------------------------------------------------------------------ 动态块
     def _activity_mode(self) -> str:
-        mode = (self.config.get_str("inject_activity_mode", "on_ask") or "on_ask").strip().lower()
-        return mode if mode in ACTIVITY_MODES else "on_ask"
+        mode = (self.config.get_str("inject_activity_mode", "always") or "always").strip().lower()
+        return mode if mode in ACTIVITY_MODES else "always"
 
     def _state_block(self, ctx: InjectContext, rel: Any, ts: int) -> tuple[str, str, str, int, int] | None:
         parts: list[str] = []
@@ -579,8 +585,10 @@ class InjectBuilder:
         if ctx.is_group:
             try:
                 group_text = self.group_style.describe(ctx.role_id, "group", ctx.user_text)
+                parts = [SILENT_NOTE]
                 if group_text:
-                    specs.append(("group", "群聊氛围", group_text, 200, 11))
+                    parts.append(group_text)
+                specs.append(("group", "群聊氛围", "\n".join(parts), 240, 11))
             except Exception as exc:
                 logger.warning("group 块构建失败，已跳过: %s", exc)
 

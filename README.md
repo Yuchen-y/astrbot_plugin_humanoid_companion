@@ -2,7 +2,7 @@
 
 > 本项目的开发代码均由 **DeepSeek V4.1 Flash 1214** 编写（模型驱动开发，人工仅做需求与验收）。
 
-AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.18（主动消息等待触发视图）**。
+AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.19（沉默判定与活动注入修复）**。
 
 > 配置建议先看 **[docs/DEFAULTS_REVIEW.md](docs/DEFAULTS_REVIEW.md)**（内置默认 / 推荐值 / 推荐理由 / 「你的填写」列）。
 
@@ -29,7 +29,8 @@ AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪
 | 修复 | `1.0.0-beta.15` | 面板「改名」「删除角色」改用页内弹窗（`askText`/`askConfirm`），不再使用被沙箱 iframe 拦截的 `window.prompt`/`confirm` | ✅ 已完成 |
 | 角色 | `1.0.0-beta.16` | 角色可改 ID（`/companion role change-id` 与面板「改 ID」按钮，自动迁移关系/事件/记忆/meta 与绑定，内置角色改 ID 后重启仍记住）；删除被设为默认的角色会自动解除绑定并回退到内置角色（有数据需确认 `--force`）；概览关系表点击数值即可修改（含新增的「情欲」列）；`/companion` 指令组及 19 个子命令默认仅管理员触发；README 顶部声明代码由 DeepSeek V4.1 Flash 1214 编写 | ✅ 已完成 |
 | 日常 | `1.0.0-beta.17` | Web 面板新增「日程」页签：可按角色查看今日日程（各时段活动/地点/状态、当前/下一个活动、手头未完的事、临时事件、生成时间），概览新增「今日日程」卡片点击跳转；新增 `GET /panel/schedule` 接口 | ✅ 已完成 |
-| 主动消息 | `1.0.0-beta.18` | 「主动消息」页新增「等待触发」视图：可视化待发送消息数（在途 wake 消息 + 已到点/未到点的由头）、各目标冲动值与最近一次尝试/跳过原因；`/panel/proactive` 的 `waiting` 结构 | ✅ 当前 |
+| 主动消息 | `1.0.0-beta.18` | 「主动消息」页新增「等待触发」视图：可视化待发送消息数（在途 wake 消息 + 已到点/未到点的由头）、各目标冲动值与最近一次尝试/跳过原因；`/panel/proactive` 的 `waiting` 结构 | ✅ 已完成 |
+| 修复 | `1.0.0-beta.19` | 群聊不再发出「（不回…）」括号内心戏：群聊提示改为要求只输出 `[SILENT]`，响应阶段识别沉默/整句括号内心戏并清空回复（不发也不记事件）；活动改为默认每轮注入（`inject_activity_mode=always`），让她知道自己在干嘛；记忆摘要用昵称/「用户」而非 QQ 号，并说明不写号码；live 旧记忆中的 `[号码]` 占位已清理 | ✅ 当前 |
 
 M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/companion export|import|bridge`、`/companion memory export`、AstrBot 插件页「拟人陪伴面板」可用）；M1–M4 全部完成。`1.0.0-beta.5` 按 `docs/DEFAULTS_REVIEW.md` 的推荐值统一设置全部 518 项默认值（`SCHEMA_DEFAULTS_FILLED = True`）。
 
@@ -237,7 +238,7 @@ M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/co
 TZ=Asia/Shanghai python -m pytest tests/ -q
 ```
 
-当前：`378 passed`（`tests/test_core.py`、`tests/test_roleplay.py`、`tests/test_memory.py`、`tests/test_proactive.py`、`tests/test_panel_bridge.py`、`tests/test_integration.py`、`tests/test_lili_ext.py`、`tests/test_life_ext.py`、`tests/test_memory_ext.py`、`tests/test_config_keys.py`、`tests/test_v12_ext.py`、`tests/test_v13_ext.py`、`tests/test_v14_ext.py`）。测试覆盖配置默认/校验/键一致性、时钟、数据库、去重与文本工具；角色卡/关系/情绪/身体/日程/心理层/主人/群聊风格/输入状态/更新器/衣装/人际规则/思考引导；记忆受众/可见性/披露/守卫/分类/存储/写入/总结/检索/注入/核心/人物卡/维护/历史导入/服务/知识图谱/归档恢复/审计/新工具；主动消息冲动/校验/分条/闸门/候选/群状态/投递/引擎/wake 钩子/事件接入/dry_run/LLM 闸门/熔断/等待触发视图/命令；桥接 API/面板（25 接口，含事件/日程/备份下载/.db 导入/角色管理/角色改 ID/关系改数值/配置分域）/外部 HTTP API/导出导入/命令集成/初始化注册；注入构造器、插件钩子、指令组与叶子派发、按角色人设覆盖、角色改 ID/删除回退、关系改数值、指令组管理员权限、lili_state 迁移、记忆钩子与命令。
+当前：`390 passed`（`tests/test_core.py`、`tests/test_roleplay.py`、`tests/test_memory.py`、`tests/test_proactive.py`、`tests/test_panel_bridge.py`、`tests/test_integration.py`、`tests/test_lili_ext.py`、`tests/test_life_ext.py`、`tests/test_memory_ext.py`、`tests/test_config_keys.py`、`tests/test_v12_ext.py`、`tests/test_v13_ext.py`、`tests/test_v14_ext.py`、`tests/test_v19_ext.py`）。测试覆盖配置默认/校验/键一致性、时钟、数据库、去重与文本工具；角色卡/关系/情绪/身体/日程/心理层/主人/群聊风格/输入状态/更新器/衣装/人际规则/思考引导；记忆受众/可见性/披露/守卫/分类/存储/写入/总结/检索/注入/核心/人物卡/维护/历史导入/服务/知识图谱/归档恢复/审计/新工具；主动消息冲动/校验/分条/闸门/候选/群状态/投递/引擎/wake 钩子/事件接入/dry_run/LLM 闸门/熔断/等待触发视图/命令；沉默回复拦截/活动默认注入/记忆说话人昵称；桥接 API/面板（25 接口，含事件/日程/备份下载/.db 导入/角色管理/角色改 ID/关系改数值/配置分域）/外部 HTTP API/导出导入/命令集成/初始化注册；注入构造器、插件钩子、指令组与叶子派发、按角色人设覆盖、角色改 ID/删除回退、关系改数值、指令组管理员权限、lili_state 迁移、记忆钩子与命令。
 
 ## 已知限制（M4）
 

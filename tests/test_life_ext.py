@@ -150,13 +150,28 @@ def _block(res, name: str) -> str:
     return tail if nxt < 0 else tail[:nxt]
 
 
-# ====================================================================== P0-3 活动问才报备
-def test_activity_on_ask_default_only_when_asked(tmp_path, clock, db):
+# ====================================================================== P0-3 活动注入策略（默认 always；on_ask 可选）
+def test_activity_default_always_injects_current_activity(tmp_path, clock, db):
+    """默认 inject_activity_mode=always：普通闲聊也带当前活动/日程（修复「日程是摆设」）。"""
     config = Config({"data_dir": str(tmp_path)})
     m = _make_all(config, db, clock)
     _ensure(m["schedule"])
 
-    # 默认 on_ask：普通闲聊不带当前活动/当天经历
+    plain = m["builder"].build(_ctx("你好呀", now=clock.ts()))
+    body = _block(plain, "body")
+    assert "你正在学习/工作" in body
+    assert "接下来 12:00 你打算吃午饭" in body
+    # 当天经历/睡眠仍只在被问时注入
+    assert "今天到现在做过的事" not in body
+
+
+def test_activity_on_ask_only_when_asked(tmp_path, clock, db):
+    config = Config({"data_dir": str(tmp_path)})
+    config.set("inject_activity_mode", "on_ask")
+    m = _make_all(config, db, clock)
+    _ensure(m["schedule"])
+
+    # 显式 on_ask：普通闲聊不带当前活动/当天经历
     plain = m["builder"].build(_ctx("你好呀", now=clock.ts()))
     body = _block(plain, "body")
     assert "你正在" not in body
@@ -951,14 +966,14 @@ def test_input_state_throttle_and_typing(tmp_path, clock, db):
     assert "对方正在输入" in d2
 
 
-# ====================================================================== 兼容：默认 on_ask 对旧断言的影响
-def test_old_prompt_expectation_default_on_ask_note(tmp_path, clock, db):
-    """旧版每轮都带当前活动；默认 on_ask 后普通闲聊不再带（这是本任务的有意变更）。
+# ====================================================================== 兼容：on_ask 模式下的旧断言
+def test_old_prompt_expectation_on_ask_note(tmp_path, clock, db):
+    """显式 on_ask 时：普通闲聊不带当前活动，但身体状态块照常。
 
-    旧 test_roleplay.py 未断言注入内容，test_integration.py 只断言块名包含 state/body，
-    因此默认 on_ask 不破坏既有断言；需要旧行为的用户可设 inject_activity_mode=always。
+    （默认已改为 always；需要「问才报备」的用户可设 inject_activity_mode=on_ask。）
     """
     config = Config({"data_dir": str(tmp_path)})
+    config.set("inject_activity_mode", "on_ask")
     m = _make_all(config, db, clock)
     _ensure(m["schedule"])
     plain = m["builder"].build(_ctx("你好呀", now=clock.ts()))

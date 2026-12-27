@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -268,6 +269,74 @@ def _response_text(resp: Any) -> str:
         return ""
 
 
+# 读空气：模型决定不接话时可能输出「（不回…）」这类括号内心戏，AstrBot 会把它
+# 当作正文发出去。这里识别并拦截「沉默回复」，清空响应链（使其不发送、不记账）。
+_SILENT_MARKERS = (
+    "[silent]",
+    "【silent】",
+    "[沉默]",
+    "【沉默】",
+    "[不回]",
+    "[不说话]",
+    "（沉默）",
+    "(silent)",
+)
+_BRACKET_ONLY_RE = re.compile(r"^[（(【\[].{0,240}[）)】\]]$", re.S)
+_SILENCE_WORDS = (
+    "不回",
+    "不说话",
+    "沉默",
+    "潜水",
+    "不接话",
+    "不插话",
+    "不参与",
+    "不回复",
+    "忽略",
+    "没点我",
+    "没叫我",
+    "不必回",
+    "不宜回",
+    "不打扰",
+    "不吭声",
+    "不发言",
+    "不吱声",
+)
+
+
+def _is_silent_reply(text: str, is_group: bool) -> bool:
+    """判断模型输出是否为「决定不说话」的标记/括号内心戏。"""
+    t = str(text or "").strip()
+    if not t:
+        return True
+    low = t.lower()
+    if any(m in low for m in _SILENT_MARKERS):
+        return True
+    m = _BRACKET_ONLY_RE.match(t)
+    if m:
+        inner = m.group(0)[1:-1].strip()
+        if any(w in inner for w in _SILENCE_WORDS):
+            return True
+        # 群聊里较长的整句括号通常是内心戏/动作旁白（如「（内心：…）」），一并拦截；
+        # 短括号如「（笑）」保留为正常回复。
+        if is_group and len(inner) >= 4:
+            return True
+    return False
+
+
+def _clear_llm_response(resp: Any) -> None:
+    """清空响应链与文本，使 AstrBot 不发送本条回复（也不触发 after_message_sent）。"""
+    for attr, val in (
+        ("result_chain", None),
+        ("completion_text", ""),
+        ("reasoning_content", None),
+        ("reasoning_signature", None),
+    ):
+        try:
+            setattr(resp, attr, val)
+        except Exception:
+            pass
+
+
 def _sender_name(event: Any) -> str:
     fn = getattr(event, "get_sender_name", None)
     if callable(fn):
@@ -381,7 +450,7 @@ class HumanoidCompanionPlugin(Star):
         try:
             self._build(config)
             self._ready = True
-            logger.info("[%s] 已加载（v1.0.0-beta.18）：数据目录 %s", PLUGIN_NAME, self.data_dir)
+            logger.info("[%s] 已加载（v1.0.0-beta.19）：数据目录 %s", PLUGIN_NAME, self.data_dir)
         except Exception as exc:  # 初始化失败不抛出，插件保持可查看错误
             self._error = f"{type(exc).__name__}: {exc}"
             logger.error("[%s] 初始化失败：%s", PLUGIN_NAME, self._error, exc_info=True)
@@ -816,6 +885,11 @@ class HumanoidCompanionPlugin(Star):
             uid = str(ctx.get("uid") or "")
             role_id = str(ctx.get("role_id") or self.config.role_for(uid))
             is_group = bool(ctx.get("is_group"))
+            # 读空气：模型判断不接话时可能输出括号内心戏；拦截并清空，避免发到群里
+            if _is_silent_reply(bot_text, is_group):
+                _clear_llm_response(resp)
+                logger.debug("判定为沉默/内心戏回复，已拦截不发送: %s", bot_text[:60])
+                return
             user_text = _user_text(event)
 
             # 同一事件的重复 on_llm_response（工具循环等）只结算一次

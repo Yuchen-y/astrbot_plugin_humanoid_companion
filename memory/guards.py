@@ -248,6 +248,7 @@ def cross_window_context(
                 "channel": r_ch,
                 "peer_id": peer,
                 "sender_id": str(r["user_id"] or ""),
+                "sender_name": str(r["sender_name"] or ""),
                 "is_bot": bool(r["is_bot"]),
                 "text": str(r["text"] or ""),
                 "ts": int(r["ts"] or 0),
