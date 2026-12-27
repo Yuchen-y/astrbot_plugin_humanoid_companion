@@ -1,7 +1,25 @@
 # Changelog
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的预发布节奏：
-M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`，合并补全与配置诚实化 = `1.0.0-beta.11`，默认值调优与高德天气 = `1.0.0-beta.12`，角色管理与概览修复 = `1.0.0-beta.13`，按角色人设与配置分域 = `1.0.0-beta.14`，面板弹窗修复 = `1.0.0-beta.15`，角色改 ID 与指令组权限 = `1.0.0-beta.16`，Web 日程页签 = `1.0.0-beta.17`，主动消息等待触发视图 = `1.0.0-beta.18`，沉默判定与活动注入修复 = `1.0.0-beta.19`。
+M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`，合并补全与配置诚实化 = `1.0.0-beta.11`，默认值调优与高德天气 = `1.0.0-beta.12`，角色管理与概览修复 = `1.0.0-beta.13`，按角色人设与配置分域 = `1.0.0-beta.14`，面板弹窗修复 = `1.0.0-beta.15`，角色改 ID 与指令组权限 = `1.0.0-beta.16`，Web 日程页签 = `1.0.0-beta.17`，主动消息等待触发视图 = `1.0.0-beta.18`，沉默判定与活动注入修复 = `1.0.0-beta.19`，人物栏修复 = `1.0.0-beta.20`。
+
+## 1.0.0-beta.20 — 人物栏修复（2026-12-28）
+
+> 需求（m11456）：Web 端「记忆」页的「人物」栏显示「暂无数据」，问是干什么的、是否 bug。
+
+### 修复
+
+- **人物栏恒为空**：`web/panel.py` 的 `memories()` 用 `p.user_id` 等属性读取 `store.list_people()` 返回的 `sqlite3.Row`，触发 `AttributeError` 被 `except` 吞掉，导致 `people` 恒为 `[]`；改为按键索引 `p["user_id"]` 等。live DB 中 `memory_people` 实际有 29 行（`stats.people=29`），修复后可见。
+- **人物卡置信度/证据数恒为 0**：`memory/summarizer.py` 调用 `store.upsert_person()` 时未传 `confidence`/`evidence_count`；改为每次关系线索写入 `confidence=0.5`、`evidence_count=1`（更新累加）。
+
+### 变更
+
+- live DB 备份 `backups/companion_2026-12-28_pre_people_backfill.db`，并把 29 条历史人物行的 `confidence` 补为 0.5、`evidence_count` 按 `facts_json` 条数回填。
+- 版本 `1.0.0-beta.20`；README 版本行/路线表；`tests/test_panel_bridge.py` 增加人物栏断言。
+
+### 测试
+
+- `pytest tests/test_panel_bridge.py` 28 passed；全套 `390 passed`；`python3 scripts/check_config_keys.py` 通过。
 
 ## 1.0.0-beta.19 — 沉默判定与活动注入修复（2026-12-28）
 

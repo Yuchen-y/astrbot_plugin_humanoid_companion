@@ -191,6 +191,21 @@ def test_panel_overview_memories_config(tmp_path, clock):
     assert any("草莓" in i["content"] for i in mems["items"])
     assert "core_blocks" in mems and "open_loops" in mems
 
+    # 人物栏：memory_people 为 sqlite3.Row，面板需正确取出（曾因属性访问异常恒为空）
+    plugin.memory.store.upsert_person(
+        "default", UID, nickname="阿明", summary="喜欢草莓蛋糕", facts=["preference:草莓蛋糕"],
+        confidence=0.5, evidence_count=1,
+    )
+    mems2 = panel.memories()
+    assert mems2["ok"] is True
+    assert len(mems2["people"]) == 1
+    person = mems2["people"][0]
+    assert person["user_id"] == UID
+    assert person["nickname"] == "阿明"
+    assert person["summary"] == "喜欢草莓蛋糕"
+    assert person["confidence"] == 0.5
+    assert person["evidence_count"] == 1
+
     sr = panel.memory_search(query="草莓")
     assert sr["ok"] is True
 

@@ -631,6 +631,8 @@ class Summarizer:
                 nickname=target if not primary_user else "",
                 summary=str(hint.get("note") or "")[:200],
                 facts=[f"{hint.get('kind', '')}:{target}"],
+                confidence=0.5,
+                evidence_count=1,
                 ts=self.now(),
             )
 
