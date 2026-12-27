@@ -21,8 +21,8 @@ HELP_TEXT = """【伴侣插件命令】
 /companion state set <字段> <值>  修正关系数值（管理员）
 /companion schedule            查看今日日程
 /companion schedule refresh    重新生成今日日程（管理员）
-/companion persona show        查看角色卡
-/companion persona edit <字段> <内容>  修改角色卡（管理员）
+/companion persona show [角色ID]  查看角色卡（默认当前用户所属角色；default 即全局配置）
+/companion persona edit <字段> <内容> [角色ID]  修改角色卡（管理员；非 default 角色写入该角色覆盖）
 /companion persona reload      重新加载配置（管理员）
 /companion import-lili [--dry-run]  迁移 lili_state 配置与状态（管理员）
 /companion self-check          配置/数据库/模型/目录自检
@@ -48,8 +48,10 @@ HELP_TEXT = """【伴侣插件命令】
 /companion memory export [--redact|--full]  导出记忆包（管理员；默认脱敏）
 /companion memory kg [list|add <主语> <关系> <宾语>|clear]  知识图谱（默认关；管理员）
 /companion proactive [status|on|off|trigger|preview|budget|explain]  主动消息（管理员）
-/companion role [list]         查看角色与 QQ 绑定（管理员）
-/companion role create <角色ID> [显示名]  创建角色（管理员）
+/companion role [list]         查看角色、默认角色与 QQ 绑定（管理员）
+/companion role create <角色ID> [显示名] [--default]  创建角色；--default 同时设为默认（管理员）
+/companion role rename <角色ID> <名称>  给角色改名（含 default；管理员）
+/companion role default <角色ID>  设为默认角色（未绑定 QQ 使用；管理员）
 /companion role bind <QQ> <角色ID>  把 QQ 绑定到角色（管理员）
 /companion role unbind <QQ>    解绑 QQ 的角色（管理员）
 /companion role delete <角色ID>  删除空角色（管理员）
@@ -215,7 +217,7 @@ class CompanionCommands:
         self.plugin.updater.prepare(role_id, uid, now)
         rel = self.plugin.db.get_relation(role_id, uid) or rel
         lines = ["【伴侣状态】"]
-        lines.append(f"角色：{self.plugin.persona.name()}（{role_id}）· 用户：{uid}")
+        lines.append(f"角色：{self.plugin.persona.name(role_id=role_id)}（{role_id}）· 用户：{uid}")
         lines.append(
             f"关系：{self.plugin.state.describe(rel, now).splitlines()[0]}"
             if self.plugin.state.describe(rel, now)
@@ -327,22 +329,40 @@ class CompanionCommands:
         args = rest[1:]
         if sub in ("list", "列表", "ls"):
             data = panel.roles()
-            lines = ["【角色与绑定】"]
+            dflt_target = data.get("default_target") or "default"
+            lines = ["【角色与绑定】", f"默认角色（未绑定 QQ 使用）：{dflt_target}"]
             for r in data.get("roles", []):
                 users = "、".join(r.get("users") or []) or "（未绑定）"
                 c = r.get("counts") or {}
                 lines.append(
                     f"· {r['id']}（{r.get('name') or r['id']}）"
                     + ("［内置］" if r.get("builtin") else "")
+                    + ("［默认］" if r["id"] == dflt_target else "")
                     + f" 绑定：{users}；关系 {c.get('relations', 0)} / 事件 {c.get('events', 0)} / 记忆 {c.get('memories', 0)}"
                 )
-            lines.append("提示：/companion role create <角色ID> [显示名] 创建；/companion role bind <QQ> <角色ID> 绑定。")
+            lines.append("提示：/companion role create <角色ID> [显示名] [--default] 创建；/companion role rename <ID> <名称> 改名；/companion role default <ID> 设默认；/companion role bind <QQ> <角色ID> 绑定。")
             return "\n".join(lines)
         if sub in ("create", "new", "创建"):
             if not args:
-                return "用法：/companion role create <角色ID> [显示名]"
-            res = panel.role_create(args[0], " ".join(args[1:]).strip())
-            return f"已创建角色 {res['role_id']}。" if res.get("ok") else f"创建失败：{res.get('error')}"
+                return "用法：/companion role create <角色ID> [显示名] [--default]"
+            make_default = "--default" in args or "默认" in args
+            clean = [a for a in args if a not in ("--default", "默认")]
+            if not clean:
+                return "用法：/companion role create <角色ID> [显示名] [--default]"
+            res = panel.role_create(clean[0], " ".join(clean[1:]).strip(), make_default=make_default)
+            if not res.get("ok"):
+                return f"创建失败：{res.get('error')}"
+            return f"已创建角色 {res['role_id']}" + ("，并设为默认角色。" if res.get("is_default") else "。")
+        if sub in ("rename", "改名"):
+            if len(args) < 2:
+                return "用法：/companion role rename <角色ID> <名称>"
+            res = panel.role_rename(args[0], " ".join(args[1:]).strip())
+            return f"已把角色 {res['role_id']} 改名为「{res['name']}」。" if res.get("ok") else f"改名失败：{res.get('error')}"
+        if sub in ("default", "默认"):
+            if not args:
+                return "用法：/companion role default <角色ID>（传 default 表示恢复为未绑定走 default）"
+            res = panel.role_set_default(args[0])
+            return f"默认角色已设为 {res['role_id']}。" if res.get("ok") else f"设置失败：{res.get('error')}"
         if sub in ("bind", "绑定"):
             if len(args) < 2:
                 return "用法：/companion role bind <QQ> <角色ID>"
@@ -360,7 +380,7 @@ class CompanionCommands:
                 return "用法：/companion role delete <角色ID>"
             res = panel.role_delete(args[0])
             return f"已删除角色 {res['role_id']}。" if res.get("ok") else f"删除失败：{res.get('error')}"
-        return "用法：/companion role [list|create <ID> [名]|bind <QQ> <ID>|unbind <QQ>|delete <ID>]"
+        return "用法：/companion role [list|create <ID> [名] [--default]|rename <ID> <名>|default <ID>|bind <QQ> <ID>|unbind <QQ>|delete <ID>]"
 
     # ------------------------------------------------------------------ schedule
     async def cmd_schedule(self, event: Any, rest: list[str]) -> str:
@@ -381,19 +401,51 @@ class CompanionCommands:
         return "\n".join(l for l in lines if l)
 
     # ------------------------------------------------------------------ persona
+    def _known_role(self, raw: str) -> str:
+        """校验并规范化角色 ID；无效或不存在返回空串。"""
+        rid = str(raw or "").strip()
+        if not rid:
+            return ""
+        if rid == "default":
+            return rid
+        panel = getattr(self.plugin, "panel", None)
+        if panel is not None:
+            try:
+                ids = {r.get("id") for r in panel.roles().get("roles", [])}
+                return rid if rid in ids else ""
+            except Exception:
+                pass
+        return rid
+
+    def _resolve_persona_role(self, event: Any, args: list[str], *, max_len: int = 99) -> str:
+        """取角色参数：尾部一个存在的角色 ID → 用它；否则用发送者所属角色。"""
+        if len(args) >= max_len and len(args) > 1:
+            cand = self._known_role(args[-1])
+            if cand:
+                return cand
+        return self.config.role_for(_sender_id(event)) or "default"
+
     def cmd_persona(self, event: Any, rest: list[str]) -> str:
         sub = (rest[0].lower() if rest else "show")
+        p = self.plugin.persona
         if sub in ("show", "查看", ""):
-            p = self.plugin.persona
-            lines = [f"【角色卡】{p.name()}"]
+            rid = self._resolve_persona_role(event, rest, max_len=1)
+            lines = [f"【角色卡】{p.name(role_id=rid)}（角色 {rid}）"]
             for key, label in PERSONA_FIELDS:
-                val = p.get_field(key)
+                val = p.get_field(key, rid)
                 if val:
                     lines.append(f"· {label}（{key}）：{truncate(val, 120)}")
                 else:
                     lines.append(f"· {label}（{key}）：（空）")
-            rr = self.config.get_text("reply_rules").strip()
+            rr = p.get_field("reply_rules", rid)
             lines.append(f"· 回复规则（reply_rules）：{truncate(rr, 120) if rr else '（空）'}")
+            try:
+                from .roleplay.persona import ROLE_SCOPED_KEYS
+                marks = [k for k in ROLE_SCOPED_KEYS if p.role_has_override(rid, k)]
+                if rid != "default":
+                    lines.append(f"· 本角色单独覆盖：{'、'.join(marks) if marks else '无（沿用全局配置）'}")
+            except Exception:
+                pass
             return "\n".join(lines)
         if not self._is_admin(event):
             return "没有权限：persona 修改需要管理员。"
@@ -402,17 +454,24 @@ class CompanionCommands:
             return "已重新加载角色卡配置。"
         if sub in ("edit", "set", "修改"):
             if len(rest) < 3:
-                return "用法：/companion persona edit <字段> <内容>\n字段：" + "、".join(k for k, _ in PERSONA_FIELDS) + "、reply_rules"
+                return "用法：/companion persona edit <字段> <内容> [角色ID]\n字段：" + "、".join(k for k, _ in PERSONA_FIELDS) + "、reply_rules"
             field = rest[1].strip()
-            text = " ".join(rest[2:]).strip()
-            if field == "reply_rules":
-                self.config.set(field, text)
-                self.config.save()
-                return "已更新 reply_rules。"
-            if self.plugin.persona.set_field(field, text):
-                return f"已更新角色卡字段 {field}。"
-            return f"未知字段：{field}\n可用：" + "、".join(k for k, _ in PERSONA_FIELDS)
-        return "用法：/companion persona show|edit <字段> <内容>|reload"
+            payload = rest[2:]
+            rid = self._resolve_persona_role(event, [rest[0]] + payload, max_len=3)
+            if len(payload) > 1:
+                cand = self._known_role(payload[-1])
+                if cand and len(" ".join(payload[:-1]).strip()) > 0:
+                    rid = cand
+                    payload = payload[:-1]
+            text = " ".join(payload).strip()
+            if field not in {k for k, _ in PERSONA_FIELDS} and field != "reply_rules":
+                return f"未知字段：{field}\n可用：" + "、".join(k for k, _ in PERSONA_FIELDS) + "、reply_rules"
+            if not p.set_field(field, text, rid):
+                return f"写入失败：{field}（角色 {rid}）。"
+            scope = "全局配置，default" if rid == "default" else f"角色 {rid} 覆盖"
+            head = "已更新 reply_rules" if field == "reply_rules" else f"已更新角色卡字段 {field}"
+            return f"{head}（{scope}）。"
+        return "用法：/companion persona show [角色ID]|edit <字段> <内容> [角色ID]|reload"
 
     # ------------------------------------------------------------------ import-lili
     async def cmd_import_lili(self, event: Any, rest: list[str]) -> str:

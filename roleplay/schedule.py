@@ -277,7 +277,7 @@ class ScheduleManager:
             prompt += f"\n补充要求：{extra}"
         system = SCHEDULE_SYSTEM
         if self.config.get_bool("schedule_use_persona", True):
-            persona_text = self.persona.system_prompt()
+            persona_text = self.persona.system_prompt(role_id)
             if persona_text:
                 system += "\n" + persona_text
         res = await self.provider.chat(

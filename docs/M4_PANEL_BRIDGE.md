@@ -12,7 +12,7 @@
 | `web/bridge.py` | 插件间桥接：`CompanionBridge`（`get_state/get_relation/get_schedule/get_memories/add_memory/proactive_pause/proactive_resume/on_event/dispatch/list_methods`）、`get_plugin(context)`、`get_bridge(context)`、`run_sync` |
 | `web/panel.py` | 面板服务：`PanelService`（`overview/memories/memory_search/proactive_view/proactive_action/config_view/config_update/transfer_view/diagnostics`）+ `register(context)` 注册 9 条 Web API |
 | `web/external.py` | 外部 HTTP API（默认关）：`ExternalApi.dispatch/start/stop/status`，可选本地监听（`external_api_port>0`），token 校验 |
-| `views/panel/index.html` | AstrBot 插件页面（`metadata.yaml` `views:` 声明，`target: plugin_page`）：概览/记忆/主动消息/配置/迁移与备份/自检 六个标签页 |
+| `views/panel/index.html` | AstrBot 插件页面（`metadata.yaml` `views:` 声明，`target: plugin_page`）：概览/记忆/主动消息/事件/角色/配置/迁移与备份/自检 八个标签页 |
 | `web/__init__.py` | 统一导出 |
 
 `main.py` 在 `_build` 末尾创建 `plugin.bridge`、`plugin.panel`、`plugin.external`；`initialize()` 启动心跳后注册面板 API 并启动外部 API；`terminate()` 停止外部 API。
@@ -62,18 +62,31 @@ result = plugin.bridge.get_state("aiocqhttp:FriendMessage:10001")
 
 ## 4. Web 面板
 
-- 启用 `panel_enabled=true` 时，`initialize()` 通过 `context.register_web_api(route, handler, methods, desc)` 注册 9 条路由（前缀 `panel_route_prefix`，默认 `/astrbot_plugin_humanoid_companion`）：
+- 启用 `panel_enabled=true` 时，`initialize()` 通过 `context.register_web_api(route, handler, methods, desc)` 注册 22 条路由（前缀 `panel_route_prefix`，默认 `/astrbot_plugin_humanoid_companion`）：
 
 | 路由 | 方法 | 说明 |
 | --- | --- | --- |
 | `/panel/overview` | GET | 概览：版本、开关、数据库/关系/记忆/日程/主动消息摘要 |
-| `/panel/memories` | GET | 记忆列表（`query`、`limit`、`role_id`）+ 核心记忆 + 未完成话题 + 人物 |
+| `/panel/memories` | GET | 记忆列表（`query`、`limit`、`role_id`）+ 核心记忆 + 未完成话题 + 人物 + 归档/审计 |
 | `/panel/memory/search` | GET | 记忆检索（`query`、`top_k`、`role_id`） |
+| `/panel/memory/restore` | POST | 恢复归档/被取代的记忆（`id`、`role_id`） |
+| `/panel/memory/audit` | GET | 记忆审计日志（`limit`） |
+| `/panel/events` | GET | 最近事件（`role_id`、`limit`、`kind`） |
 | `/panel/proactive` | GET | 主动消息账本、预算、群状态、暂停状态、上次发送 |
 | `/panel/proactive/action` | POST | `{action: pause|resume|preview|trigger, umo, reason}` |
-| `/panel/config` | GET | 配置项列表（`group`、`search`；敏感键打码；含默认值/显式值/枚举/范围） |
-| `/panel/config/update` | POST | `{values: {...}}`：类型转换后写入并保存（未知键进 `ignored`） |
+| `/panel/config` | GET | 配置项列表（`group`、`search`、`scope=general|role`、`role_id`；角色视图只显示角色作用域键并显示覆盖值/是否显式；敏感键打码） |
+| `/panel/config/update` | POST | `{values: {...}, scope?, role_id?}`：类型转换后写入并保存（角色视图写 `roles.persona_json` 覆盖，未知键进 `ignored`） |
 | `/panel/transfer` | GET | 数据目录、导出文件列表、备份状态 |
+| `/panel/backup` | POST | 立即备份（`db.backup`） |
+| `/panel/backup/download` | GET | 下载备份（`name`，仅 `backups/*.db`，返回 base64） |
+| `/panel/import` | POST | 导入：`bundle`/`data`/`name`（导出包）、`db_b64`/`file_b64`/`data_b64`（`.db` 备份）、`dry_run` |
+| `/panel/roles` | GET | 角色列表、绑定、默认角色、各角色数据量 |
+| `/panel/roles/create` | POST | 创建角色（`role_id`、`name`、`make_default`） |
+| `/panel/roles/rename` | POST | 角色改名（`default` 可改名） |
+| `/panel/roles/default` | POST | 设为默认角色（写 `role_bindings["*"]`） |
+| `/panel/roles/bind` | POST | 绑定 QQ→角色 |
+| `/panel/roles/unbind` | POST | 解绑 QQ |
+| `/panel/roles/delete` | POST | 删除角色（已绑定或有数据拒绝） |
 | `/panel/diagnostics` | GET | 自检：配置、数据库、完整性、数据目录、记忆、主动消息、LLM 预算、桥接 |
 
 - 页面文件 `views/panel/index.html`，由 `metadata.yaml` 的 `views:` 声明（`name: panel`、`target: plugin_page`），从 AstrBot 插件页打开；页面通过 `window.AstrBotPluginView.apiGet/apiPost`（`AstrBotPluginPage` 为别名）访问上述接口，未检测到宿主桥接时显示提示。
@@ -125,7 +138,7 @@ result = plugin.bridge.get_state("aiocqhttp:FriendMessage:10001")
 
 ## 8. 已知限制
 
-- 面板页面为单文件原生 JS（无构建步骤），仅实现上述 9 个接口的可视化；复杂交互（图表、分页）从简。
+- 面板页面为单文件原生 JS（无构建步骤），实现上述 22 个接口的可视化：概览卡片可跳转角色/记忆/事件页，主动/群聊/记忆类卡片跳转配置页并高亮配置项，配置页分通用/角色配置项，备份可下载、导入支持 .json 与 .db；复杂交互（图表、分页）从简。
 - 外部 HTTP API 为轻量 `ThreadingHTTPServer`，无 TLS、无限流；默认只监听 `127.0.0.1`，不监听时仅 `dispatch` 可用。
 - 面板依赖 AstrBot 4.30.4 的 `register_web_api` 与插件页面桥接（`window.AstrBotPluginPage` / `window.AstrBotPluginView`）；低版本宿主可能无法打开页面，但 API 数据与桥接仍可用。
 - 导入仅恢复配置/记忆/核心记忆/未完成话题，不恢复关系数值、日程、账本等运行时状态（这些由运行时重建）。

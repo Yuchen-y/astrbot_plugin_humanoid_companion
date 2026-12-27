@@ -605,7 +605,7 @@ class PsycheManager:
         prompt = "最近的事件：\n" + "\n".join(lines)
         res = await self.provider.chat(
             prompt,
-            system_prompt=REFLECT_SYSTEM + "\n" + self.persona.system_prompt(),
+            system_prompt=REFLECT_SYSTEM + "\n" + self.persona.system_prompt(role_id),
             umo=umo,
             purpose="reflect",
             provider_name=self.config.get_str("life_llm_provider_id").strip(),

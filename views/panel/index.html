@@ -157,6 +157,18 @@
   .kv .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); display: inline-block; }
   .kv.on .dot { background: var(--ok); box-shadow: 0 0 8px color-mix(in srgb, var(--ok) 70%, transparent); }
   .kv.off .dot { background: var(--faint); }
+  .kv.clickable { cursor: pointer; }
+  .kv.clickable:hover { border-color: var(--accent); }
+  .cfg-item.flash {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+    animation: cfgflash 2.4s ease-out;
+  }
+  @keyframes cfgflash {
+    0% { background: color-mix(in srgb, var(--accent) 34%, transparent); }
+    100% { background: transparent; }
+  }
 
   /* ── 表格 ── */
   .table-wrap { border: 1px solid var(--line); border-radius: 12px; overflow: auto; background: var(--panel2); }
@@ -331,6 +343,7 @@
 <nav id="tabs" class="tabs">
   <button data-tab="overview" class="active"><span class="ico">◈</span>概览</button>
   <button data-tab="memories"><span class="ico">▤</span>记忆</button>
+  <button data-tab="events"><span class="ico">≣</span>事件</button>
   <button data-tab="proactive"><span class="ico">✉</span>主动消息</button>
   <button data-tab="roles"><span class="ico">◉</span>角色</button>
   <button data-tab="config"><span class="ico">⚙</span>配置</button>
@@ -367,6 +380,17 @@
       <div id="people-body" class="muted">加载中…</div>
     </div>
   </section>
+  <section id="tab-events">
+    <div class="card">
+      <h2>事件 <span class="count" id="ev-count"></span></h2>
+      <div class="row">
+        <input id="ev-limit" type="number" value="50" min="1" max="200" style="width:84px" title="返回条数" />
+        <button class="primary" id="ev-load">刷新</button>
+        <span class="faint">最近事件（用户/机器人消息与回合记录，按时间倒序）</span>
+      </div>
+      <div id="ev-body" class="muted"><span class="spinner"></span>加载中…</div>
+    </div>
+  </section>
   <section id="tab-proactive">
     <div class="card">
       <h2>主动消息</h2>
@@ -382,7 +406,7 @@
   <section id="tab-roles">
     <div class="card">
       <h2>角色</h2>
-      <div class="notice">角色 = 一套独立的数据桶：关系数值（好感/信任/亲密/…）、日程、身体与生理周期、记忆库、心理/特质/目标、事件、心情日志、群风格都按角色隔离。人设文案（persona_*、reply_rules）目前仍是全局一份，不能按角色切换。</div>
+      <div class="notice">角色 = 一套独立的数据与设定：关系数值（好感/信任/亲密/…）、日程、身体与生理周期、记忆库、心理/特质/目标、事件、心情日志、群风格都按角色隔离；人设文案（bot_name、persona_*、reply_rules）也可在「配置 → 角色配置项」里按角色单独覆盖。未单独设置的角色会继承默认角色的覆盖或全局配置。</div>
       <div id="roles-body" class="muted"><span class="spinner"></span>加载中…</div>
     </div>
     <div class="card">
@@ -390,9 +414,10 @@
       <div class="row">
         <input id="role-id" class="grow" placeholder="角色 ID（如 role_a / 小猫；1-32 字符，不含 = , : ; 引号空白）" />
         <input id="role-name" style="width:180px" placeholder="显示名称（可选）" />
+        <label class="chk"><input type="checkbox" id="role-default" /> 设为默认</label>
         <button class="primary" id="role-create">创建角色</button>
       </div>
-      <div class="faint">创建后可在下方把 QQ 绑定到该角色；未绑定的 QQ 继续使用 default 角色。</div>
+      <div class="faint">勾选「设为默认」后，未绑定 QQ 的消息都会使用该角色（写入 role_bindings 的 <code>*</code>）；不勾选则未绑定 QQ 继续使用 default 角色。</div>
     </div>
     <div class="card">
       <h2>绑定 QQ → 角色</h2>
@@ -409,6 +434,11 @@
     <div class="card">
       <h2>配置 <span class="count" id="cfg-count"></span></h2>
       <div class="toolbar">
+        <select id="cfg-scope" title="通用配置项 / 角色配置项">
+          <option value="general">通用配置项</option>
+          <option value="role">角色配置项</option>
+        </select>
+        <select id="cfg-role" style="display:none" title="选择要编辑的角色"></select>
         <select id="cfg-group"><option value="">全部分组</option></select>
         <input id="cfg-search" class="grow" placeholder="搜索键名 / 中文说明 / 提示（回车查询）" />
         <button class="ghost" id="cfg-load">查询</button>
@@ -426,8 +456,8 @@
       <h2>导出与备份</h2>
       <div class="btn-row">
         <button class="primary" id="tr-backup">立即备份</button>
-        <button class="ghost" id="tr-import">导入 JSON…</button>
-        <input type="file" id="tr-file" accept=".json,application/json" style="display:none" />
+        <button class="ghost" id="tr-import">立即导入</button>
+        <input type="file" id="tr-file" accept=".json,.db,application/json,application/octet-stream" style="display:none" />
         <label class="chk"><input type="checkbox" id="tr-dry" /> 仅预演（不写入）</label>
         <span class="spacer"></span>
         <span class="faint" id="tr-msg"></span>
@@ -463,7 +493,7 @@
   }
   const bridge = await waitForBridge(8000);
   const $ = (id) => document.getElementById(id);
-  const state = { cfgItems: [], cfgDirty: {}, providers: {} };
+  const state = { cfgItems: [], cfgDirty: {}, providers: {}, cfgScope: "general", cfgRole: "", focusKey: "" };
   const KIND_LABEL = { chat: "对话模型", embedding: "Embedding 模型", rerank: "Rerank 模型" };
 
   function toast(msg, isErr, isOk) {
@@ -507,17 +537,23 @@
   function errBox(e) { return '<div class="notice err">加载失败：' + esc((e && e.message) || e) + "</div>"; }
 
   // tabs
+  function switchTab(name) {
+    const btn = document.querySelector('#tabs button[data-tab="' + name + '"]');
+    if (!btn) return;
+    document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b === btn));
+    document.querySelectorAll("main section").forEach((s) => s.classList.toggle("active", s.id === "tab-" + name));
+    loadTab(name);
+  }
   $("tabs").addEventListener("click", (ev) => {
     const btn = ev.target.closest("button[data-tab]");
     if (!btn) return;
-    document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b === btn));
-    document.querySelectorAll("main section").forEach((s) => s.classList.toggle("active", s.id === "tab-" + btn.dataset.tab));
-    loadTab(btn.dataset.tab);
+    switchTab(btn.dataset.tab);
   });
 
   function loadTab(name) {
     if (name === "overview") loadOverview();
     else if (name === "memories") loadMemories();
+    else if (name === "events") loadEvents();
     else if (name === "proactive") loadProactive();
     else if (name === "roles") loadRoles();
     else if (name === "config") loadConfig();
@@ -526,8 +562,10 @@
   }
 
   // ── 概览 ──
-  function switchTile(label, on) {
-    return '<div class="kv ' + (on ? "on" : "off") + '"><div class="k"><span class="dot"></span>' + esc(label) +
+  function switchTile(label, on, cfgKey) {
+    const go = cfgKey ? ' data-go="config" data-cfg-key="' + esc(cfgKey) + '" title="点击到配置页定位该开关"' : "";
+    const cls = "kv clickable " + (on ? "on" : "off");
+    return '<div class="' + cls + '"' + go + '><div class="k"><span class="dot"></span>' + esc(label) +
       '</div><div class="v">' + (on ? "已开启" : "未开启") + "</div></div>";
   }
   async function loadOverview() {
@@ -548,15 +586,15 @@
       const store = mem.store || mem;
       box.innerHTML =
         '<div class="grid">' +
-        '<div class="kv"><div class="k">角色</div><div class="v small">' + esc(d.role_id) + "</div></div>" +
-        '<div class="kv"><div class="k">记忆条数</div><div class="v">' + esc(store.memories_active != null ? store.memories_active : "-") + "</div></div>" +
-        '<div class="kv"><div class="k">事件 / 总结</div><div class="v small">' + esc(store.events != null ? store.events : "-") + " / " + esc(store.summaries != null ? store.summaries : "-") + "</div></div>" +
-        switchTile("主动消息", sw.proactive_enabled) +
-        switchTile("群聊主动", sw.group_proactive_enabled) +
-        switchTile("跨群记忆", sw.memory_cross_group_enabled) +
-        switchTile("群私互通", sw.memory_cross_private_group_enabled) +
-        switchTile("显式披露", sw.private_disclosure_enabled) +
-        switchTile("桥接 API", sw.bridge_enabled) +
+        '<div class="kv clickable" data-go="roles" title="点击打开角色页"><div class="k">角色</div><div class="v small">' + esc(d.role_id) + "</div></div>" +
+        '<div class="kv clickable" data-go="memories" title="点击打开记忆页"><div class="k">记忆条数</div><div class="v">' + esc(store.memories_active != null ? store.memories_active : "-") + "</div></div>" +
+        '<div class="kv clickable" data-go="events" title="点击打开事件页"><div class="k">事件 / 总结</div><div class="v small">' + esc(store.events != null ? store.events : "-") + " / " + esc(store.summaries != null ? store.summaries : "-") + "</div></div>" +
+        switchTile("主动消息", sw.proactive_enabled, "proactive_enabled") +
+        switchTile("群聊主动", sw.group_proactive_enabled, "group_proactive_enabled") +
+        switchTile("跨群记忆", sw.memory_cross_group_enabled, "memory_cross_group_enabled") +
+        switchTile("群私互通", sw.memory_cross_private_group_enabled, "memory_cross_private_group_enabled") +
+        switchTile("显式披露", sw.private_disclosure_enabled, "private_disclosure_enabled") +
+        switchTile("桥接 API", sw.bridge_enabled, "bridge_enabled") +
         "</div>" +
         '<h2 style="margin-top:18px">关系</h2>' +
         table(["用户", "好感", "信任", "亲密", "心情", "精力", "社交", "阶段"], rels);
@@ -564,6 +602,22 @@
       box.innerHTML = errBox(e);
     }
   }
+
+  $("overview-body").addEventListener("click", (ev) => {
+    const go = ev.target.closest("[data-go]");
+    if (!go) return;
+    const tab = go.dataset.go;
+    if (tab === "config") {
+      state.focusKey = go.dataset.cfgKey || "";
+      $("cfg-scope").value = "general";
+      $("cfg-role").style.display = "none";
+      $("cfg-search").value = "";
+      $("cfg-group").innerHTML = '<option value="">全部分组</option>';
+      switchTab("config");
+      return;
+    }
+    switchTab(tab);
+  });
 
   // ── 记忆 ──
   async function loadMemories() {
@@ -599,6 +653,30 @@
         ]));
       $("people-body").innerHTML = table(["用户", "昵称", "简介", "置信度", "证据数"],
         (d.people || []).map((p) => [esc(p.user_id), esc(p.nickname), esc(p.summary), esc(p.confidence), esc(p.evidence_count)]));
+    } catch (e) {
+      box.innerHTML = errBox(e);
+    }
+  }
+
+  // ── 事件 ──
+  async function loadEvents() {
+    const box = $("ev-body");
+    box.innerHTML = loadingBox();
+    try {
+      const limit = parseInt($("ev-limit").value || "50", 10);
+      const d = await apiGet("/panel/events", { limit: limit });
+      if (d.error) { box.innerHTML = '<div class="notice err">' + esc(d.error) + "</div>"; return; }
+      $("ev-count").textContent = "共 " + esc(d.count != null ? d.count : (d.items || []).length) + " 条（角色 " + esc(d.role_id || "-") + "）";
+      const rows = (d.items || []).map((e) => [
+        '<span class="mono">' + esc(e.id) + "</span>",
+        badge(e.kind || "-"),
+        esc(e.user_id || "-"),
+        e.is_bot ? badge("机器人", "info") : badge("用户"),
+        fmtTime(e.ts),
+        e.summarized ? badge("已总结", "ok") : '<span class="faint">未总结</span>',
+        esc(e.text)
+      ]);
+      box.innerHTML = table(["ID", "类型", "用户", "发送方", "时间", "总结", "内容"], rows);
     } catch (e) {
       box.innerHTML = errBox(e);
     }
@@ -645,22 +723,26 @@
       const d = await apiGet("/panel/roles");
       if (d.error) { box.innerHTML = '<div class="notice err">' + esc(d.error) + "</div>"; return; }
       const roles = d.roles || [];
+      const defTarget = d.default_target || "default";
       const rows = roles.map((r) => {
         const c = r.counts || {};
+        const isDef = r.id === defTarget;
         const users = (r.users || []).length
-          ? r.users.map((u) => badge(u, u === "*" ? "warn" : "info")).join(" ")
+          ? r.users.map((u) => badge(u === "*" ? "所有人默认" : u, u === "*" ? "warn" : "info")).join(" ")
           : '<span class="faint">（未绑定）</span>';
-        const del = r.builtin ? '<span class="faint">—</span>'
-          : '<button class="ghost role-del" data-role-del="' + esc(r.id) + '">删除</button>';
+        const acts = ['<button class="ghost role-rename" data-role-rename="' + esc(r.id) + '" data-role-name="' + esc(r.name || r.id) + '">改名</button>'];
+        if (!isDef) acts.push('<button class="ghost role-default" data-role-default="' + esc(r.id) + '">设为默认</button>');
+        if (!r.builtin) acts.push('<button class="ghost role-del" data-role-del="' + esc(r.id) + '">删除</button>');
         return [
-          '<span class="mono">' + esc(r.id) + "</span>" + (r.builtin ? " " + badge("内置") : ""),
+          '<span class="mono">' + esc(r.id) + "</span>" + (r.builtin ? " " + badge("内置") : "") + (isDef ? " " + badge("默认", "ok") : ""),
           esc(r.name || r.id),
           users,
           esc(c.relations != null ? c.relations : "-") + " / " + esc(c.events != null ? c.events : "-") + " / " + esc(c.memories != null ? c.memories : "-"),
-          del,
+          '<div class="btn-row" style="margin:0">' + acts.join("") + "</div>",
         ];
       });
       box.innerHTML = '<div class="row"><span class="badge info">当前面板角色：' + esc(d.current_role || "default") +
+        '</span><span class="badge ok">默认角色（未绑定 QQ 使用）：' + esc(defTarget) +
         '</span><span class="badge">共 ' + esc(roles.length) + " 个角色</span></div>" +
         table(["角色 ID", "名称", "绑定 QQ", "关系 / 事件 / 记忆", "操作"], rows);
       const sel = $("bind-role");
@@ -672,17 +754,36 @@
   async function createRole() {
     const rid = $("role-id").value.trim();
     const name = $("role-name").value.trim();
+    const makeDefault = $("role-default").checked;
     if (!rid) { toast("请填写角色 ID", true); return; }
     try {
-      const res = await apiPost("/panel/roles/create", { role_id: rid, name: name });
+      const res = await apiPost("/panel/roles/create", { role_id: rid, name: name, make_default: makeDefault });
       if (res && res.ok) {
-        toast("已创建角色 " + rid, false, true);
-        $("role-id").value = ""; $("role-name").value = "";
+        toast("已创建角色 " + rid + (res.is_default ? "（已设为默认）" : ""), false, true);
+        $("role-id").value = ""; $("role-name").value = ""; $("role-default").checked = false;
         loadRoles();
       } else {
         toast("创建失败：" + esc((res && res.error) || "未知错误"), true);
       }
     } catch (e) { toast("创建失败：" + esc((e && e.message) || e), true); }
+  }
+  async function renameRole(rid, curName) {
+    const next = window.prompt("为角色 " + rid + " 设置新的显示名称：", curName || rid);
+    if (next == null) return;
+    const name = String(next).trim();
+    if (!name) { toast("显示名称不能为空", true); return; }
+    try {
+      const res = await apiPost("/panel/roles/rename", { role_id: rid, name: name });
+      if (res && res.ok) { toast("已改名：" + rid + " → " + name, false, true); loadRoles(); }
+      else { toast("改名失败：" + esc((res && res.error) || "未知错误"), true); }
+    } catch (e) { toast("改名失败：" + esc((e && e.message) || e), true); }
+  }
+  async function setDefaultRole(rid) {
+    try {
+      const res = await apiPost("/panel/roles/default", { role_id: rid });
+      if (res && res.ok) { toast("已把 " + rid + " 设为默认角色", false, true); loadRoles(); }
+      else { toast("设置默认失败：" + esc((res && res.error) || "未知错误"), true); }
+    } catch (e) { toast("设置默认失败：" + esc((e && e.message) || e), true); }
   }
   async function bindRole() {
     const uid = $("bind-uid").value.trim();
@@ -807,28 +908,62 @@
       });
     });
   }
+  async function ensureCfgRoles() {
+    const sel = $("cfg-role");
+    if (sel.options.length) return;
+    try {
+      const d = await apiGet("/panel/roles");
+      sel.innerHTML = (d.roles || []).map((r) => '<option value="' + esc(r.id) + '">' +
+        esc(r.id + (r.name && r.name !== r.id ? "（" + r.name + "）" : "")) + "</option>").join("");
+    } catch (e) { /* 角色列表加载失败时保留空选择 */ }
+  }
+  function highlightCfgRow(key) {
+    if (!key) return false;
+    const row = document.querySelector('#cfg-body [data-row="' + key + '"]');
+    if (!row) return false;
+    row.classList.add("flash");
+    try { row.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) { /* ignore */ }
+    setTimeout(() => row.classList.remove("flash"), 2600);
+    return true;
+  }
   async function loadConfig() {
     const box = $("cfg-body");
     box.innerHTML = loadingBox();
     try {
-      const d = await apiGet("/panel/config", { group: $("cfg-group").value, search: $("cfg-search").value.trim() });
+      const scope = $("cfg-scope").value || "general";
+      if (scope === "role") await ensureCfgRoles();
+      const roleSel = $("cfg-role");
+      const roleId = scope === "role" ? (roleSel.value || "") : "";
+      const d = await apiGet("/panel/config", {
+        group: $("cfg-group").value,
+        search: $("cfg-search").value.trim(),
+        scope: scope,
+        role_id: roleId,
+      });
       if (d.error) { box.innerHTML = '<div class="notice err">' + esc(d.error) + "</div>"; return; }
       const sel = $("cfg-group");
-      if (sel.options.length <= 1) {
-        (d.groups || []).forEach((g) => {
-          const opt = document.createElement("option");
-          opt.value = g.name; opt.textContent = g.name + " (" + g.count + ")";
-          sel.appendChild(opt);
-        });
-      }
+      const cur = sel.value;
+      sel.innerHTML = '<option value="">全部分组</option>' + (d.groups || []).map((g) =>
+        '<option value="' + esc(g.name) + '">' + esc(g.name + " (" + g.count + ")") + "</option>").join("");
+      if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
       state.cfgItems = d.items || [];
       state.cfgDirty = {};
       state.providers = d.providers || {};
-      $("cfg-count").textContent = "共 " + state.cfgItems.length + " 项";
+      state.cfgScope = scope;
+      state.cfgRole = d.role_id || roleId;
+      $("cfg-count").textContent = "共 " + state.cfgItems.length + " 项" +
+        (scope === "role" ? "（角色 " + (state.cfgRole || "-") + "）" : "");
       $("cfg-issues").innerHTML = (d.issues || []).length
         ? '<div class="notice warn">配置校验：' + d.issues.map((i) => esc(i.key + "：" + i.message)).join("；") + "</div>" : "";
       renderConfigItems();
       updateDirtyPill();
+      if (state.focusKey) {
+        const k = state.focusKey;
+        state.focusKey = "";
+        if (!highlightCfgRow(k)) {
+          state.focusKey = k;
+        }
+      }
     } catch (e) {
       box.innerHTML = errBox(e);
     }
@@ -845,8 +980,10 @@
       values[k] = v;
     });
     if (!Object.keys(values).length) { toast("没有修改"); return; }
+    const scope = $("cfg-scope").value || "general";
+    const roleId = scope === "role" ? ($("cfg-role").value || "") : "";
     try {
-      const res = await apiPost("/panel/config/update", { values: values });
+      const res = await apiPost("/panel/config/update", { values: values, scope: scope, role_id: roleId });
       if (res.ok) {
         toast("已保存 " + (res.updated || []).length + " 项", false, true);
         state.cfgDirty = {};
@@ -877,6 +1014,44 @@
       (errs.length ? "<br>错误：" + errs.join("；") : "") +
       "</div></div>";
   }
+  function importDbResultHtml(res) {
+    if (!res) return "";
+    const errs = (res.errors || []).map((e) => esc(e));
+    const ok = res.ok !== false && !errs.length;
+    const parts = [
+      "文件 " + esc(res.file || "-"),
+      "表 " + esc((res.tables || []).length) + " 张",
+    ];
+    return '<div class="notice ' + (ok ? "ok" : "err") + '"><div>' +
+      (res.dry_run ? "备份导入预演（未写入）：" : "备份导入完成：") + esc(parts.join(" · ")) +
+      (errs.length ? "<br>错误：" + errs.join("；") : "") +
+      "</div></div>";
+  }
+  async function downloadBackup(name) {
+    try {
+      const res = await apiPost("/panel/backup/download", { name: name });
+      if (!res || res.ok === false) {
+        toast("下载失败：" + ((res && res.error) || "未知错误"), true);
+        return;
+      }
+      const bin = atob(res.data_b64 || "");
+      const len = bin.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+      const blob = new Blob([bytes], { type: "application/octet-stream" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = res.name || name || "backup.db";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      toast("已开始下载：" + (res.name || name), false, true);
+    } catch (e) {
+      toast("下载失败：" + ((e && e.message) || e), true);
+    }
+  }
   async function doBackup() {
     const btn = $("tr-backup");
     btn.disabled = true;
@@ -901,17 +1076,57 @@
       $("tr-msg").textContent = "";
     }
   }
+  function bytesToBase64(bytes) {
+    let bin = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
   async function doImportFile(file) {
     if (!file) return;
+    const dry = $("tr-dry").checked;
+    const isDb = /\.db$/i.test(file.name || "");
+    if (isDb) {
+      let b64;
+      try {
+        const buf = await file.arrayBuffer();
+        b64 = bytesToBase64(new Uint8Array(buf));
+      } catch (e) {
+        toast("读取备份文件失败：" + ((e && e.message) || e), true);
+        $("tr-result").innerHTML = '<div class="notice err">读取备份文件失败：' + esc((e && e.message) || e) + "</div>";
+        $("tr-file").value = "";
+        return;
+      }
+      $("tr-msg").textContent = dry ? "正在校验备份…" : "正在导入备份…";
+      try {
+        const res = await apiPost("/panel/import", { db_b64: b64, name: file.name || "", dry_run: dry });
+        $("tr-result").innerHTML = importDbResultHtml(res);
+        if (res.ok !== false && !(res.errors || []).length) {
+          toast(dry ? "备份校验通过（未写入）" : "备份已恢复", false, true);
+          if (!dry) { loadTransfer(); loadConfig(); }
+        } else {
+          toast("备份导入失败，请查看结果", true);
+        }
+      } catch (e) {
+        toast("备份导入失败：" + ((e && e.message) || e), true);
+        $("tr-result").innerHTML = '<div class="notice err">备份导入失败：' + esc((e && e.message) || e) + "</div>";
+      } finally {
+        $("tr-msg").textContent = "";
+        $("tr-file").value = "";
+      }
+      return;
+    }
     let bundle;
     try {
       bundle = JSON.parse(await file.text());
     } catch (e) {
       toast("JSON 解析失败：" + (e.message || e), true);
       $("tr-result").innerHTML = '<div class="notice err">JSON 解析失败：' + esc((e && e.message) || e) + "</div>";
+      $("tr-file").value = "";
       return;
     }
-    const dry = $("tr-dry").checked;
     $("tr-msg").textContent = dry ? "正在预演…" : "正在导入…";
     try {
       const res = await apiPost("/panel/import", { bundle: bundle, dry_run: dry });
@@ -936,12 +1151,17 @@
     try {
       const d = await apiGet("/panel/transfer");
       const exp = (d.exports || []).map((f) => ['<span class="mono">' + esc(f.name) + "</span>", esc(f.size), fmtTime(f.mtime)]);
-      const bak = (d.backups || []).map((f) => ['<span class="mono">' + esc(f.name) + "</span>", esc(f.size), fmtTime(f.mtime)]);
+      const bak = (d.backups || []).map((f) => [
+        '<span class="mono">' + esc(f.name) + "</span>",
+        esc(f.size),
+        fmtTime(f.mtime),
+        '<button class="ghost tr-dl" data-file="' + esc(f.name) + '">下载</button>',
+      ]);
       box.innerHTML =
         '<div class="row">' + badge("数据目录：" + (d.data_dir || "-"), "info") +
         badge("schema_version=" + (d.schema_version != null ? d.schema_version : "-")) + "</div>" +
         "<h2>导出文件</h2>" + table(["文件", "字节", "时间"], exp) +
-        '<h2 style="margin-top:16px">备份文件</h2>' + table(["文件", "字节", "时间"], bak);
+        '<h2 style="margin-top:16px">备份文件</h2>' + table(["文件", "字节", "时间", "操作"], bak);
     } catch (e) {
       box.innerHTML = errBox(e);
     }
@@ -976,6 +1196,10 @@
   $("bind-save").addEventListener("click", bindRole);
   $("bind-remove").addEventListener("click", unbindRole);
   $("roles-body").addEventListener("click", (ev) => {
+    const ren = ev.target.closest("button[data-role-rename]");
+    if (ren) { renameRole(ren.dataset.roleRename, ren.dataset.roleName); return; }
+    const def = ev.target.closest("button[data-role-default]");
+    if (def) { setDefaultRole(def.dataset.roleDefault); return; }
     const b = ev.target.closest("button[data-role-del]");
     if (!b) return;
     deleteRole(b.dataset.roleDel);
@@ -983,8 +1207,28 @@
   $("cfg-load").addEventListener("click", loadConfig);
   $("cfg-search").addEventListener("keydown", (ev) => { if (ev.key === "Enter") loadConfig(); });
   $("cfg-group").addEventListener("change", loadConfig);
+  $("cfg-scope").addEventListener("change", async () => {
+    const roleSel = $("cfg-role");
+    if ($("cfg-scope").value === "role") {
+      roleSel.style.display = "";
+      await ensureCfgRoles();
+    } else {
+      roleSel.style.display = "none";
+    }
+    $("cfg-group").innerHTML = '<option value="">全部分组</option>';
+    loadConfig();
+  });
+  $("cfg-role").addEventListener("change", () => {
+    if ($("cfg-scope").value === "role") loadConfig();
+  });
   $("cfg-save").addEventListener("click", saveConfig);
   $("tr-backup").addEventListener("click", doBackup);
+  $("transfer-body").addEventListener("click", (ev) => {
+    const b = ev.target.closest("button.tr-dl");
+    if (b) downloadBackup(b.dataset.file);
+  });
+  $("ev-load").addEventListener("click", loadEvents);
+  $("ev-limit").addEventListener("keydown", (ev) => { if (ev.key === "Enter") loadEvents(); });
   $("tr-import").addEventListener("click", () => $("tr-file").click());
   $("tr-file").addEventListener("change", (ev) => {
     const f = ev.target.files && ev.target.files[0];

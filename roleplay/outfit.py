@@ -159,14 +159,14 @@ class OutfitManager:
             )
         return False
 
-    def persona_clothing(self) -> str:
+    def persona_clothing(self, role_id: str = "") -> str:
         """从角色卡文本里抽取一段衣物描述（可能为空）。"""
         if self.persona is None:
             return ""
         texts: list[str] = []
         for key in ("persona_core", "persona_style_extra", "persona_background"):
             try:
-                val = self.persona.get_field(key)
+                val = self.persona.get_field(key, role_id)
             except Exception:
                 val = ""
             if val:
@@ -187,7 +187,7 @@ class OutfitManager:
         if preset:
             base = preset
         else:
-            base = self.persona_clothing() or SCENE_OUTFIT.get(scene, SCENE_OUTFIT["home"]).get(season, "日常便装")
+            base = self.persona_clothing(role_id) or SCENE_OUTFIT.get(scene, SCENE_OUTFIT["home"]).get(season, "日常便装")
         if self.scene_variation() and not preset:
             if scene == "sleep":
                 return base

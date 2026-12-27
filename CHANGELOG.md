@@ -1,7 +1,32 @@
 # Changelog
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的预发布节奏：
-M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`，合并补全与配置诚实化 = `1.0.0-beta.11`，默认值调优与高德天气 = `1.0.0-beta.12`，角色管理与概览修复 = `1.0.0-beta.13`。
+M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`，合并补全与配置诚实化 = `1.0.0-beta.11`，默认值调优与高德天气 = `1.0.0-beta.12`，角色管理与概览修复 = `1.0.0-beta.13`，按角色人设与配置分域 = `1.0.0-beta.14`。
+
+## 1.0.0-beta.14 — 按角色人设 + 配置分域 + 备份下载/导入 .db + 指令组（2026-12-27）
+
+> 目标（m09426）：人设文案按角色切换；角色面板增加「设为默认」、`default` 可改名；配置分「通用配置项 / 角色配置项」；备份可下载、导入支持 `.db`、按钮改「立即导入」；概览卡片跳转对应页签，主动/群聊/记忆类卡片跳转并高亮配置行；`/companion` 指令改为 AstrBot 指令组（管理行为可见）。
+
+### 新增
+
+- **按角色人设**：`roleplay/persona.py` 新增 `ROLE_SCOPED_KEYS`（`bot_name`、`persona_*` 12 项、`reply_rules`）与 `get_field(key, role_id)` / `set_field(key, value, role_id)` / `role_has_override()`。非 `default` 角色的覆盖写入 `roles.persona_json`（`Database.set_role_persona()`），空值清除覆盖；未覆盖字段回退全局配置；`default` 角色即全局配置。`system_prompt(role_id)`、`name(role_id)` 及所有调用点（`inject/builder`、`schedule`、`psyche`、`outfit`、`proactive/engine`、`main`、`commands`、`web/panel`）已传入当前角色。
+- **角色设为默认 / default 改名**：`PanelService.role_rename(role_id, name)`（`default` 可改名）、`role_set_default(role_id)`（写/删 `role_bindings["*"]`）、`role_create(..., make_default=True)`；新路由 `/panel/roles/rename`、`/panel/roles/default`（面板 API 18→22 条）。命令 `/companion role rename <ID> <名称>`、`/companion role default <ID>`、`role create --default`。
+- **`/companion` 指令组**：`main.py` 改为 `@filter.command_group("companion", alias={"伴侣"})` + 19 个独立叶子（`companion status/why/state/schedule/persona/import_lili/self_check/export/import/backup/bridge/config/memory/proactive/group/role/history/debug/help`），每个叶子带 docstring 作为管理行为描述；每个叶子用 `GreedyStr` 捕获其余参数后转交 `commands.handle`。AstrBot WebUI 指令管理可按组显示。
+- **事件面板页签**：`PanelService.events(role_id, limit, kind)` + `GET /panel/events`；页面新增「事件」页签（最近事件列表，含用户/机器人标记与总结标记）。
+- **备份下载与 `.db` 导入**：`PanelService.backup_download(name)`（`GET /panel/backup/download`，base64 返回 `backups/*.db`，仅允许该目录下 `.db`）；`PanelService.import_db(data_b64, dry_run, name)` 支持上传 `.db` 备份（校验 SQLite 头 → 落盘 `backups/` → `verify_backup` → 可选 `restore_backup`），`_import` 路由支持 `db_b64`/`file_b64`/`data_b64`。前端「导入 JSON…」改「立即导入」，文件选择接受 `.json,.db`，备份列表每行有「下载」。
+- **配置分域**：`PanelService.config_view(..., scope="general"|"role", role_id)` 与 `config_update(values, scope=..., role_id=...)`；通用视图隐藏角色作用域键，角色视图只显示 `ROLE_SCOPED_KEYS` 并显示当前覆盖值/是否显式；写入角色视图走 `persona.set_field(role_id)`，清空即清除覆盖。
+- **概览跳转与高亮**：概览卡片 `data-go="roles|memories|events"`；主动消息/群聊主动/跨群记忆/群私互通/显式披露/桥接卡片 `data-go="config" data-cfg-key="..."` → 切到配置页、定位到「通用配置项」并 `highlightCfgRow(key)` 滚动高亮。
+
+### 变更
+
+- **README / CHANGELOG / 文档**：版本行、路线表、常用项默认数值（好感 35 / 情欲 10 / 情绪敏感度 60）、命令表（指令组说明、`persona ... [角色ID]`、`role rename|default`）、面板 22 接口与按钮说明、测试数 364、已知限制（人设可按角色覆盖）；`docs/CONFIG_UNWIRED.md` 版本号更新。
+- **`role_bindings` 说明**：`*` 为未绑定用户的兜底角色（即面板「默认角色」）。
+- **版本**：`1.0.0-beta.14`。
+
+### 测试
+
+- 新增 `tests/test_v13_ext.py`（10 个测试）：按角色人设覆盖/回退/清除/非作用域键拒绝、default 改名与设为默认、显式绑定优先、配置分域读写、备份下载 base64/SQLite 头、无效文件拒绝、预演与正式 `.db` 导入、事件列表、指令组叶子与 docstring、面板 HTML 跳转/角色控件/导入下载断言。
+- 全套 `364 passed`；`python3 scripts/check_config_keys.py` 通过（544 声明键、未接线 34 项均在白名单）。
 
 ## 1.0.0-beta.13 — 角色管理 + 概览统计修复 + 隐私清理（2026-12-27）
 

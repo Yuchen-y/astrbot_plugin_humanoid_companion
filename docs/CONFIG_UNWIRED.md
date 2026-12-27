@@ -2,7 +2,7 @@
 
 由 `scripts/check_config_keys.py` 维护（白名单 `docs/unwired_keys.json`）。
 这些键保留在 `_conf_schema.json` 里是为了兼容上游参考插件（lili_state / humanoid_life /
-memory_companion / proactive_social）的配置，**当前版本（1.0.0-beta.13）不会生效**；
+memory_companion / proactive_social）的配置，**当前版本（1.0.0-beta.14）不会生效**；
 如果某个键后面被接线，请从白名单移除并在 `_conf_schema.json` 的 description 中去掉「预留/未生效」标记。
 
 | 键 | 说明 |

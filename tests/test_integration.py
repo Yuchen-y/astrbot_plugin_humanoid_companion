@@ -247,12 +247,12 @@ def test_plugin_group_observation(tmp_path):
 
 
 def test_plugin_command_generator(tmp_path):
-    """main.py 的 companion_command 是异步生成器：yield plain_result 文本。"""
+    """main.py 的指令叶子（companion_*）是异步生成器：yield plain_result 文本。"""
     plugin = HumanoidCompanionPlugin(context=None, config=None, data_dir=tmp_path)
 
     async def scenario():
         event = FakeEvent(text="/companion help")
-        out = [x async for x in plugin.companion_command(event, "help")]
+        out = [x async for x in plugin.companion_help(event)]
         assert out and "【伴侣插件命令】" in out[0]
 
     try:
@@ -705,7 +705,7 @@ def test_plugin_memory_commands_and_tools(tmp_path):
 
     async def scenario():
         ev = FakeEvent(text="/companion memory stats", admin=True)
-        out = [x async for x in plugin.companion_command(ev, "memory stats")]
+        out = [x async for x in plugin.companion_memory(ev, "stats")]
         assert "【记忆统计】" in out[0]
 
         # 工具：写入 + 搜索
@@ -718,12 +718,12 @@ def test_plugin_memory_commands_and_tools(tmp_path):
 
         # 列表
         ev2 = FakeEvent(text="/companion memory list", admin=True)
-        out2 = [x async for x in plugin.companion_command(ev2, "memory list")]
+        out2 = [x async for x in plugin.companion_memory(ev2, "list")]
         assert "【最近记忆】" in out2[0]
 
         # 群聊非管理员不能 list（不显示正文）
         ev3 = FakeEvent(text="/companion memory list", umo=GUMO, uid="22222", group_id="999999", admin=False)
-        out3 = [x async for x in plugin.companion_command(ev3, "memory list")]
+        out3 = [x async for x in plugin.companion_memory(ev3, "list")]
         assert "权限" in out3[0]
 
     try:
@@ -782,5 +782,14 @@ def test_companion_command_signature_accepts_greedy_args():
     """args 不能有默认值：AstrBot 只有参数无默认值时才按 GreedyStr 收集剩余文本。"""
     import inspect
 
-    sig = inspect.signature(HumanoidCompanionPlugin.companion_command)
+    sig = inspect.signature(HumanoidCompanionPlugin.companion_memory)
     assert sig.parameters["args"].default is inspect.Parameter.empty
+    leaves = [
+        name for name in dir(HumanoidCompanionPlugin)
+        if name.startswith("companion_") and name != "companion_commands"
+    ]
+    assert len(leaves) >= 19
+    for name in leaves:
+        leaf_sig = inspect.signature(getattr(HumanoidCompanionPlugin, name))
+        if "args" in leaf_sig.parameters:
+            assert leaf_sig.parameters["args"].default is inspect.Parameter.empty

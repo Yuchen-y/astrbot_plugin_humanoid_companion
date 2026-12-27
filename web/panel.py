@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import time
@@ -21,7 +22,7 @@ PLUGIN_NAME = "astrbot_plugin_humanoid_companion"
 # 配置里这些片段视为敏感，读接口一律打码
 _SECRET_PARTS = ("token", "secret", "password", "api_key", "cookie")
 
-_VERSION = "1.0.0-beta.13"
+_VERSION = "1.0.0-beta.14"
 
 # 这些配置键的值是 AstrBot 的 provider id，面板里应渲染成下拉框而不是手动输入
 _PROVIDER_KEY_KINDS = {
@@ -337,6 +338,7 @@ class PanelService:
             "roles": [],
             "bindings": {},
             "default_role": "default",
+            "default_target": "default",
             "current_role": self.role_id(),
         }
         if cfg is None:
@@ -348,6 +350,7 @@ class PanelService:
         except Exception as exc:
             out["error"] = f"解析 role_bindings 失败：{exc}"
             bindings = {}
+        out["default_target"] = bindings.get("*", "default") or "default"
         ordered: list[str] = ["default"]
         for rid in bindings.values():
             if rid and rid not in ordered:
@@ -396,7 +399,7 @@ class PanelService:
         except Exception:
             pass
 
-    def role_create(self, role_id: str, name: str = "") -> dict[str, Any]:
+    def role_create(self, role_id: str, name: str = "", *, make_default: bool = False) -> dict[str, Any]:
         if self.config is None or self.db is None:
             return {"ok": False, "error": "插件未就绪"}
         ok, rid = self._valid_role_id(role_id)
@@ -412,8 +415,70 @@ class PanelService:
             self.db.ensure_role(rid, nm)
         except Exception as exc:
             return {"ok": False, "error": f"创建角色失败：{exc}"}
-        self._audit("role_create", f"role={rid} name={nm}")
+        if make_default:
+            try:
+                bindings = {str(k): str(v) for k, v in self.config.role_bindings().items()}
+            except Exception:
+                bindings = {}
+            bindings["*"] = rid
+            try:
+                self._save_bindings(bindings)
+            except Exception as exc:
+                return {"ok": True, "role_id": rid, "name": nm, "is_default": False, "warning": f"设为默认失败：{exc}"}
+        self._audit("role_create", f"role={rid} name={nm}" + (" default=1" if make_default else ""))
+        return {"ok": True, "role_id": rid, "name": nm, "is_default": bool(make_default)}
+
+    def role_rename(self, role_id: str, name: str) -> dict[str, Any]:
+        """给角色改名（包括内置 default）。"""
+        if self.db is None:
+            return {"ok": False, "error": "数据库未就绪"}
+        rid = str(role_id or "").strip()
+        nm = str(name or "").strip()
+        if not rid:
+            return {"ok": False, "error": "角色 ID 不能为空。"}
+        if not nm:
+            return {"ok": False, "error": "显示名称不能为空。"}
+        if len(nm) > 64:
+            return {"ok": False, "error": "显示名称不能超过 64 个字符。"}
+        try:
+            exists = rid == "default" or self.db.get_role(rid) is not None
+            if not exists:
+                return {"ok": False, "error": f"角色 {rid} 不存在。"}
+            self.db.ensure_role(rid, rid)
+            self.db.update_role(rid, name=nm)
+        except Exception as exc:
+            return {"ok": False, "error": f"改名失败：{exc}"}
+        self._audit("role_rename", f"role={rid} name={nm}")
         return {"ok": True, "role_id": rid, "name": nm}
+
+    def role_set_default(self, role_id: str) -> dict[str, Any]:
+        """把某角色设为默认（未绑定 QQ 的消息走这个角色）。"""
+        if self.config is None or self.db is None:
+            return {"ok": False, "error": "插件未就绪"}
+        rid = str(role_id or "").strip() or "default"
+        if rid != "default":
+            ok, rid = self._valid_role_id(rid)
+            if not ok:
+                return {"ok": False, "error": rid}
+            try:
+                if self.db.get_role(rid) is None:
+                    return {"ok": False, "error": f"角色 {rid} 不存在，请先创建。"}
+            except Exception as exc:
+                return {"ok": False, "error": f"查询角色失败：{exc}"}
+        try:
+            bindings = {str(k): str(v) for k, v in self.config.role_bindings().items()}
+        except Exception:
+            bindings = {}
+        if rid == "default":
+            bindings.pop("*", None)
+        else:
+            bindings["*"] = rid
+        try:
+            self._save_bindings(bindings)
+        except Exception as exc:
+            return {"ok": False, "error": f"保存失败：{exc}"}
+        self._audit("role_default", rid)
+        return {"ok": True, "role_id": rid, "default_target": rid, "bindings": bindings}
 
     def role_bind(self, user_id: str, role_id: str) -> dict[str, Any]:
         cfg = self.config
@@ -711,6 +776,37 @@ class PanelService:
         except Exception as exc:
             return {"ok": False, "error": f"读取审计失败：{exc}", "items": []}
 
+    def events(self, *, role_id: str = "", limit: int = 50, kind: str = "") -> dict[str, Any]:
+        """最近事件列表（面板「事件」页）。"""
+        db = self.db
+        if db is None:
+            return {"ok": False, "error": "数据库未就绪", "items": [], "count": 0}
+        rid = str(role_id or "").strip() or self.role_id()
+        lim = max(1, min(200, int(limit or 50)))
+        try:
+            rows = db._query(
+                "SELECT id, role_id, user_id, scope, kind, text, ts, channel, is_bot, summarized_at "
+                "FROM events WHERE role_id=? ORDER BY ts DESC, id DESC LIMIT ?",
+                (rid, lim),
+            )
+            total = db._one("SELECT COUNT(*) AS c FROM events WHERE role_id=?", (rid,))
+            items = [
+                {
+                    "id": int(r["id"]),
+                    "user_id": str(r["user_id"] or ""),
+                    "kind": str(r["kind"] or ""),
+                    "text": str(r["text"] or ""),
+                    "ts": int(r["ts"] or 0),
+                    "channel": str(r["channel"] or ""),
+                    "is_bot": bool(r["is_bot"]),
+                    "summarized": bool(r["summarized_at"]),
+                }
+                for r in rows
+            ]
+            return {"ok": True, "role_id": rid, "count": int(total["c"]) if total else 0, "items": items}
+        except Exception as exc:
+            return {"ok": False, "error": f"读取事件失败：{exc}", "items": [], "count": 0}
+
     def memory_search(self, query: str = "", *, top_k: int = 8, role_id: str = "") -> dict[str, Any]:
         role_id = role_id or self.role_id()
         memory = getattr(self.plugin, "memory", None)
@@ -826,12 +922,41 @@ class PanelService:
         return {"ok": False, "error": f"未知操作：{action}"}
 
     # ── 配置 ──────────────────────────────────────────────────
-    def config_view(self, *, group: str = "", search: str = "") -> dict[str, Any]:
+    _ROLE_SCOPE_NAME = "角色配置项"
+
+    def config_view(self, *, group: str = "", search: str = "", scope: str = "general", role_id: str = "") -> dict[str, Any]:
         cfg = self.config
-        out: dict[str, Any] = {"ok": True, "groups": [], "items": [], "issues": [], "providers": {}}
+        role_view = str(scope or "").strip().lower() == "role"
+        out: dict[str, Any] = {
+            "ok": True,
+            "groups": [],
+            "items": [],
+            "issues": [],
+            "providers": {},
+            "scope": "role" if role_view else "general",
+            "role_id": "",
+            "roles": [],
+        }
         if cfg is None:
             out["error"] = "配置未就绪"
             return out
+        try:
+            from ..roleplay.persona import ROLE_SCOPED_KEYS  # type: ignore
+        except Exception:
+            ROLE_SCOPED_KEYS = ()  # type: ignore
+        rid = ""
+        persona = getattr(self.plugin, "persona", None)
+        if role_view:
+            rid = str(role_id or "").strip() or self.role_id() or "default"
+            # 角色不存在时回落 default（只读展示）
+            try:
+                rows = self.roles().get("roles", [])
+                if rid not in {r.get("id") for r in rows}:
+                    rid = "default"
+                out["roles"] = [{"id": r.get("id"), "name": r.get("name") or r.get("id")} for r in rows]
+            except Exception:
+                out["roles"] = []
+            out["role_id"] = rid
         try:
             out["providers"] = self.providers_view()
         except Exception:
@@ -859,7 +984,12 @@ class PanelService:
         g = str(group or "").strip()
         s = str(search or "").strip().lower()
         for key in TYPES:
-            gname = GROUPS.get(key, "")
+            is_role_key = key in ROLE_SCOPED_KEYS
+            if role_view and not is_role_key:
+                continue
+            if not role_view and is_role_key:
+                continue
+            gname = self._ROLE_SCOPE_NAME if role_view else GROUPS.get(key, "")
             if g and gname != g and not gname.startswith(g):
                 continue
             sm = meta.get(key) or {}
@@ -867,10 +997,26 @@ class PanelService:
             hint = str(sm.get("hint") or "")
             if s and s not in key.lower() and s not in gname.lower() and s not in desc.lower() and s not in hint.lower():
                 continue
-            try:
-                value = cfg.get(key)
-            except Exception:
-                value = ""
+            explicit = False
+            if role_view and persona is not None and rid != "default":
+                try:
+                    value = persona.get_field(key, rid)
+                except Exception:
+                    value = ""
+                try:
+                    explicit = bool(persona.role_has_override(rid, key))
+                except Exception:
+                    explicit = False
+                if not hint:
+                    hint = "留空保存 = 清除该角色的覆盖（回退默认角色/全局配置）。"
+                else:
+                    hint = hint + "（留空保存 = 清除该角色的覆盖，回退默认角色/全局配置）"
+            else:
+                try:
+                    value = cfg.get(key)
+                except Exception:
+                    value = ""
+                explicit = bool(cfg.is_explicit(key)) if hasattr(cfg, "is_explicit") else False
             if _is_secret_key(key):
                 value = _mask(value)
             item = {
@@ -879,7 +1025,7 @@ class PanelService:
                 "type": TYPES.get(key, "string"),
                 "value": value,
                 "default": INTERNAL_DEFAULTS.get(key),
-                "explicit": bool(cfg.is_explicit(key)) if hasattr(cfg, "is_explicit") else False,
+                "explicit": explicit,
                 "description": desc,
                 "hint": hint,
             }
@@ -891,11 +1037,13 @@ class PanelService:
             if pkind:
                 item["provider_kind"] = pkind
             out["items"].append(item)
+        if role_view:
+            out["groups"] = [{"name": self._ROLE_SCOPE_NAME, "count": len(out["items"])}]
         return out
 
-    def config_update(self, values: dict[str, Any]) -> dict[str, Any]:
+    def config_update(self, values: dict[str, Any], *, role_id: str = "", scope: str = "") -> dict[str, Any]:
         cfg = self.config
-        out: dict[str, Any] = {"ok": True, "updated": [], "ignored": [], "issues": []}
+        out: dict[str, Any] = {"ok": True, "updated": [], "ignored": [], "issues": [], "role_id": "", "scope": "general"}
         if cfg is None:
             return {"ok": False, "error": "配置未就绪", "updated": [], "ignored": [], "issues": []}
         if not isinstance(values, dict):
@@ -908,13 +1056,29 @@ class PanelService:
                 from core.defaults import TYPES  # type: ignore
             except Exception:
                 TYPES = {}  # type: ignore
+        try:
+            from ..roleplay.persona import ROLE_SCOPED_KEYS  # type: ignore
+        except Exception:
+            ROLE_SCOPED_KEYS = ()  # type: ignore
+        persona = getattr(self.plugin, "persona", None)
+        rid = str(role_id or "").strip()
+        role_scope = str(scope or "").strip().lower() == "role" and bool(rid)
+        out["role_id"] = rid if role_scope else ""
+        out["scope"] = "role" if role_scope else "general"
         for k, v in values.items():
             key = str(k)
             if key not in known:
                 out["ignored"].append(key)
                 continue
-            typ = TYPES.get(key, "string")
             try:
+                if role_scope and key in ROLE_SCOPED_KEYS and persona is not None:
+                    text = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+                    if not persona.set_field(key, text, rid):
+                        out["issues"].append({"key": key, "message": "写入角色人设失败"})
+                        continue
+                    out["updated"].append(key)
+                    continue
+                typ = TYPES.get(key, "string")
                 cfg.set(key, _coerce(key, v, typ), persist=True)
                 out["updated"].append(key)
             except Exception as exc:
@@ -1006,6 +1170,85 @@ class PanelService:
             pass
         return out
 
+    def backup_download(self, name: str) -> dict[str, Any]:
+        """读取 backups/ 下某个 .db 文件内容（base64），供面板下载。"""
+        nm = Path(str(name or "")).name
+        if not nm or not nm.endswith(".db"):
+            return {"ok": False, "error": "无效的备份文件名（需要 .db）。"}
+        data_dir = Path(getattr(self.plugin, "data_dir", ".") or ".")
+        p = data_dir / "backups" / nm
+        if not p.is_file():
+            return {"ok": False, "error": f"备份文件不存在：{nm}"}
+        try:
+            raw = p.read_bytes()
+        except Exception as exc:
+            return {"ok": False, "error": f"读取备份失败：{exc}"}
+        return {
+            "ok": True,
+            "name": nm,
+            "size": len(raw),
+            "data_b64": base64.b64encode(raw).decode("ascii"),
+        }
+
+    def import_db(self, data_b64: str, *, dry_run: bool = False, name: str = "") -> dict[str, Any]:
+        """导入备份的 .db 文件：先落盘到 backups/ 并校验完整性，再恢复数据库。"""
+        data_dir = Path(getattr(self.plugin, "data_dir", ".") or ".")
+        out: dict[str, Any] = {"ok": False, "dry_run": bool(dry_run), "errors": [], "file": "", "tables": []}
+        text = str(data_b64 or "").strip()
+        if text.startswith("data:"):
+            text = text.split(",", 1)[-1]
+        try:
+            raw = base64.b64decode(text, validate=False)
+        except Exception as exc:
+            out["errors"] = [f"备份内容 base64 解码失败：{exc}"]
+            return out
+        if len(raw) < 100 or raw[:16] != b"SQLite format 3\x00":
+            out["errors"] = ["不是有效的 SQLite 备份文件（缺少 SQLite 文件头）。"]
+            return out
+        memory = getattr(self.plugin, "memory", None)
+        maintenance = getattr(memory, "maintenance", None) if memory is not None else None
+        if maintenance is None:
+            out["errors"] = ["记忆维护模块不可用，无法恢复数据库。"]
+            return out
+        bak = data_dir / "backups"
+        try:
+            bak.mkdir(parents=True, exist_ok=True)
+            fn = Path(str(name or "")).name
+            if not fn or not fn.endswith(".db"):
+                fn = f"upload_{self.now()}.db"
+            dest = bak / fn
+            if dest.exists() and not str(name or "").strip():
+                dest = bak / f"upload_{self.now()}.db"
+            if dest.exists():
+                stem, suf = dest.stem, dest.suffix
+                dest = bak / f"{stem}_{self.now()}{suf}"
+            dest.write_bytes(raw)
+        except Exception as exc:
+            out["errors"] = [f"写入备份文件失败：{exc}"]
+            return out
+        out["file"] = str(dest)
+        try:
+            ver = maintenance.verify_backup(str(dest))
+            if not ver.get("ok"):
+                out["errors"] = [f"备份校验失败：{ver.get('reason') or ver.get('detail') or '未知原因'}"]
+                return out
+            out["tables"] = list(ver.get("tables") or [])
+            if dry_run:
+                out["ok"] = True
+                return out
+            res = maintenance.restore_backup(str(dest))
+            if not res.get("ok"):
+                out["errors"] = [f"恢复失败：{res.get('reason') or res.get('detail') or '未知原因'}"]
+                return out
+            out["ok"] = True
+            out["restored"] = True
+            out["tables"] = list(res.get("tables") or out["tables"])
+            self._audit("import_db", f"file={dest.name} tables={len(out['tables'])}")
+            return out
+        except Exception as exc:
+            out["errors"] = [f"恢复失败：{exc}"]
+            return out
+
     def import_data(self, bundle: dict[str, Any], *, dry_run: bool = False) -> dict[str, Any]:
         """导入导出包（面板「导入」按钮）：配置 → 核心记忆 → 未完成话题 → 记忆。"""
         if not isinstance(bundle, dict):
@@ -1020,9 +1263,19 @@ class PanelService:
             return {"ok": False, "dry_run": bool(dry_run), "errors": [f"导入失败：{exc}"]}
 
     def import_named(self, name: str, *, dry_run: bool = False) -> dict[str, Any]:
-        """按文件名导入 `data_dir/exports/` 下的导出包。"""
+        """按文件名导入：`exports/` 下的 JSON 导出包，或 `backups/` 下的 .db 备份。"""
         data_dir = Path(getattr(self.plugin, "data_dir", ".") or ".")
-        p = data_dir / "exports" / Path(str(name)).name
+        fn = Path(str(name)).name
+        if fn.endswith(".db"):
+            bak = data_dir / "backups" / fn
+            if not bak.is_file():
+                return {"ok": False, "dry_run": bool(dry_run), "errors": [f"备份文件不存在：{name}"]}
+            try:
+                raw = bak.read_bytes()
+            except Exception as exc:
+                return {"ok": False, "dry_run": bool(dry_run), "errors": [f"读取备份失败：{exc}"]}
+            return self.import_db(base64.b64encode(raw).decode("ascii"), dry_run=dry_run, name=fn)
+        p = data_dir / "exports" / fn
         if not p.is_file():
             return {"ok": False, "dry_run": bool(dry_run), "errors": [f"导出文件不存在：{name}"]}
         try:
@@ -1170,6 +1423,16 @@ class PanelService:
             params = await self._read_params()
             return self._json_response(self.memory_audit(limit=int(params.get("limit") or 20)))
 
+        async def _events(**kwargs: Any):
+            params = await self._read_params()
+            return self._json_response(
+                self.events(
+                    role_id=str(params.get("role_id") or ""),
+                    limit=int(params.get("limit") or 50),
+                    kind=str(params.get("kind") or ""),
+                )
+            )
+
         async def _proactive(**kwargs: Any):
             params = await self._read_params()
             return self._json_response(
@@ -1189,13 +1452,24 @@ class PanelService:
         async def _config(**kwargs: Any):
             params = await self._read_params()
             return self._json_response(
-                self.config_view(group=str(params.get("group") or ""), search=str(params.get("search") or ""))
+                self.config_view(
+                    group=str(params.get("group") or ""),
+                    search=str(params.get("search") or ""),
+                    scope=str(params.get("scope") or "general"),
+                    role_id=str(params.get("role_id") or ""),
+                )
             )
 
         async def _config_update(**kwargs: Any):
             params = await self._read_params()
             values = params.get("values") if isinstance(params.get("values"), dict) else params
-            return self._json_response(self.config_update(values if isinstance(values, dict) else {}))
+            return self._json_response(
+                self.config_update(
+                    values if isinstance(values, dict) else {},
+                    role_id=str(params.get("role_id") or ""),
+                    scope=str(params.get("scope") or ""),
+                )
+            )
 
         async def _transfer(**kwargs: Any):
             return self._json_response(self.transfer_view())
@@ -1206,6 +1480,11 @@ class PanelService:
         async def _import(**kwargs: Any):
             params = await self._read_params()
             dry = bool(params.get("dry_run"))
+            db_b64 = params.get("db_b64") or params.get("file_b64") or params.get("data_b64")
+            if isinstance(db_b64, str) and db_b64.strip():
+                return self._json_response(
+                    self.import_db(db_b64, dry_run=dry, name=str(params.get("name") or ""))
+                )
             bundle = params.get("bundle") if isinstance(params.get("bundle"), dict) else None
             if bundle is None and isinstance(params.get("data"), dict):
                 bundle = params.get("data")
@@ -1214,9 +1493,13 @@ class PanelService:
                 if name:
                     return self._json_response(self.import_named(name, dry_run=dry))
                 return self._json_response(
-                    {"ok": False, "dry_run": dry, "errors": ["缺少导入内容（bundle 或 name）。"]}
+                    {"ok": False, "dry_run": dry, "errors": ["缺少导入内容（bundle、name 或 db_b64）。"]}
                 )
             return self._json_response(self.import_data(bundle, dry_run=dry))
+
+        async def _backup_download(**kwargs: Any):
+            params = await self._read_params()
+            return self._json_response(self.backup_download(str(params.get("name") or "")))
 
         async def _roles(**kwargs: Any):
             return self._json_response(self.roles())
@@ -1224,7 +1507,23 @@ class PanelService:
         async def _role_create(**kwargs: Any):
             params = await self._read_params()
             return self._json_response(
-                self.role_create(str(params.get("role_id") or params.get("id") or ""), str(params.get("name") or ""))
+                self.role_create(
+                    str(params.get("role_id") or params.get("id") or ""),
+                    str(params.get("name") or ""),
+                    make_default=bool(params.get("make_default") or params.get("default")),
+                )
+            )
+
+        async def _role_rename(**kwargs: Any):
+            params = await self._read_params()
+            return self._json_response(
+                self.role_rename(str(params.get("role_id") or params.get("id") or ""), str(params.get("name") or ""))
+            )
+
+        async def _role_default(**kwargs: Any):
+            params = await self._read_params()
+            return self._json_response(
+                self.role_set_default(str(params.get("role_id") or params.get("id") or ""))
             )
 
         async def _role_bind(**kwargs: Any):
@@ -1257,15 +1556,19 @@ class PanelService:
             ("/panel/memory/search", _search, ["GET"], "记忆检索"),
             ("/panel/memory/restore", _memory_restore, ["POST"], "恢复归档/被取代的记忆"),
             ("/panel/memory/audit", _memory_audit, ["GET"], "记忆审计日志"),
+            ("/panel/events", _events, ["GET"], "最近事件列表"),
             ("/panel/proactive", _proactive, ["GET"], "主动消息账本与状态"),
             ("/panel/proactive/action", _proactive_action, ["POST"], "暂停/恢复/预览/触发主动消息"),
             ("/panel/config", _config, ["GET"], "配置分组与条目"),
             ("/panel/config/update", _config_update, ["POST"], "更新配置项"),
             ("/panel/transfer", _transfer, ["GET"], "导出与备份文件列表"),
             ("/panel/backup", _backup, ["POST"], "立即备份数据库"),
-            ("/panel/import", _import, ["POST"], "导入导出包（配置/记忆/核心记忆/未完成）"),
+            ("/panel/backup/download", _backup_download, ["POST"], "下载数据库备份文件"),
+            ("/panel/import", _import, ["POST"], "导入导出包或 .db 备份"),
             ("/panel/roles", _roles, ["GET"], "角色列表与 QQ 绑定"),
-            ("/panel/roles/create", _role_create, ["POST"], "创建角色"),
+            ("/panel/roles/create", _role_create, ["POST"], "创建角色（可设为默认）"),
+            ("/panel/roles/rename", _role_rename, ["POST"], "角色改名（含 default）"),
+            ("/panel/roles/default", _role_default, ["POST"], "把角色设为默认"),
             ("/panel/roles/bind", _role_bind, ["POST"], "绑定 QQ 到角色"),
             ("/panel/roles/unbind", _role_unbind, ["POST"], "解绑 QQ 角色"),
             ("/panel/roles/delete", _role_delete, ["POST"], "删除空角色"),

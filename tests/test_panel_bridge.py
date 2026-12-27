@@ -246,11 +246,16 @@ def test_panel_register_routes(tmp_path, clock):
     plugin.clock = clock
     ctx = FakeContext()
     routes = plugin.panel.register(ctx)
-    assert len(routes) == 18
+    assert len(routes) == 22
     assert all(r.startswith("/astrbot_plugin_humanoid_companion/panel/") for r in routes)
     assert "/astrbot_plugin_humanoid_companion/panel/memory/restore" in routes
     assert "/astrbot_plugin_humanoid_companion/panel/memory/audit" in routes
-    for extra in ("roles", "roles/create", "roles/bind", "roles/unbind", "roles/delete"):
+    assert "/astrbot_plugin_humanoid_companion/panel/events" in routes
+    assert "/astrbot_plugin_humanoid_companion/panel/backup/download" in routes
+    for extra in (
+        "roles", "roles/create", "roles/rename", "roles/default",
+        "roles/bind", "roles/unbind", "roles/delete",
+    ):
         assert f"/astrbot_plugin_humanoid_companion/panel/{extra}" in routes
     assert ("/astrbot_plugin_humanoid_companion/panel/overview", ["GET"]) in [
         (r[0], r[2]) for r in ctx.registered
@@ -299,7 +304,8 @@ def test_panel_backup_and_import_buttons(tmp_path, clock):
 def test_panel_view_html_has_backup_and_import_buttons():
     html = _panel_html()
     assert 'id="tr-backup"' in html and "立即备份" in html
-    assert 'id="tr-import"' in html and "导入 JSON" in html
+    assert 'id="tr-import"' in html and "立即导入" in html
+    assert "downloadBackup" in html and "tr-dl" in html and "/panel/backup/download" in html
     assert 'id="tr-file"' in html and 'type="file"' in html
     assert "/panel/backup" in html and "/panel/import" in html
     assert "dry_run" in html

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
+from typing import Any
 
 from ..core.config import Config
 from ..core.textutil import fingerprint
@@ -84,6 +86,9 @@ INITIAL_KEYS = (
     "initial_depravity",
 )
 
+# 可随角色切换的人设文案键：bot_name + persona_* 11 项 + reply_rules
+ROLE_SCOPED_KEYS: tuple[str, ...] = tuple(k for k, _ in PERSONA_FIELDS) + ("reply_rules", "bot_name")
+
 
 def stage_for(affinity: float) -> str:
     for threshold, name in STAGE_THRESHOLDS:
@@ -93,17 +98,47 @@ def stage_for(affinity: float) -> str:
 
 
 class Persona:
-    """从 Config 读取角色卡，生成稳定系统提示词与初始关系值。"""
+    """从 Config（+ 角色覆盖）读取角色卡，生成稳定系统提示词与初始关系值。
 
-    def __init__(self, config: Config) -> None:
+    每个角色可以把 `bot_name / persona_* / reply_rules` 覆盖存在 `roles.persona_json`；
+    未覆盖时回退链：本角色覆盖 → default 角色覆盖 → 全局配置。``db`` 为空时等价旧行为。
+    """
+
+    def __init__(self, config: Config, db: Any = None) -> None:
         self.config = config
+        self.db = db
 
     # ------------------------------------------------------------------ 基本信息
-    def name(self, fallback: str = "她") -> str:
-        return self.config.get_str("bot_name").strip() or fallback
+    def _role_overrides(self, role_id: str) -> dict[str, str]:
+        """读取某角色的覆盖人设（JSON dict）；任何异常返回空 dict。"""
+        if self.db is None or not role_id:
+            return {}
+        try:
+            row = self.db.get_role(role_id)
+        except Exception:
+            return {}
+        if row is None:
+            return {}
+        raw = getattr(row, "persona_json", "") or "{}"
+        try:
+            data = json.loads(raw)
+        except Exception:
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        return {str(k): str(v) for k, v in data.items() if isinstance(v, (str, int, float))}
 
-    def fields(self) -> dict[str, str]:
-        return {key: self.config.get_text(key).strip() for key, _ in PERSONA_FIELDS}
+    def role_has_override(self, role_id: str, key: str) -> bool:
+        """该角色是否显式覆盖了某个人设键。"""
+        if not role_id or key not in ROLE_SCOPED_KEYS:
+            return False
+        return bool(str(self._role_overrides(role_id).get(key, "") or "").strip())
+
+    def name(self, fallback: str = "她", role_id: str = "") -> str:
+        return self.get_field("bot_name", role_id) or fallback
+
+    def fields(self, role_id: str = "") -> dict[str, str]:
+        return {key: self.get_field(key, role_id) for key, _ in PERSONA_FIELDS}
 
     def field_label(self, key: str) -> str:
         for k, label in PERSONA_FIELDS:
@@ -111,12 +146,33 @@ class Persona:
                 return label
         return key
 
-    def get_field(self, key: str) -> str:
+    def get_field(self, key: str, role_id: str = "") -> str:
+        """读取人设字段的实际生效值（本角色覆盖 → 全局配置；default 角色即全局配置）。"""
+        if role_id and role_id != "default" and key in ROLE_SCOPED_KEYS:
+            own = str(self._role_overrides(role_id).get(key, "") or "").strip()
+            if own:
+                return own
+        if key == "bot_name":
+            return self.config.get_str("bot_name").strip()
         return self.config.get_text(key).strip()
 
-    def set_field(self, key: str, value: str) -> bool:
-        if key not in {k for k, _ in PERSONA_FIELDS} and key not in ("reply_rules", "bot_name"):
+    def set_field(self, key: str, value: str, role_id: str = "") -> bool:
+        """写入人设字段：非 default 角色写该角色覆盖（空值=清除覆盖）；default/空写全局配置。"""
+        if key not in ROLE_SCOPED_KEYS:
             return False
+        if role_id and role_id != "default" and self.db is not None:
+            try:
+                self.db.ensure_role(role_id, role_id)
+                data = dict(self._role_overrides(role_id))
+                text = str(value or "").strip()
+                if text:
+                    data[key] = text
+                else:
+                    data.pop(key, None)
+                self.db.update_role(role_id, persona_json=json.dumps(data, ensure_ascii=False))
+                return True
+            except Exception:
+                return False
         self.config.set(key, value)
         self.config.save()
         return True
@@ -149,20 +205,20 @@ class Persona:
             "想完这些之后，再用自己的风格给出最终回复，不要暴露思考过程。"
         )
 
-    def system_prompt(self) -> str:
+    def system_prompt(self, role_id: str = "") -> str:
         """角色卡 + 回复规则（稳定块，写进 system_prompt，内容不变则前缀缓存命中）。"""
         parts: list[str] = []
-        name = self.name()
+        name = self.name(role_id=role_id)
         core_lines: list[str] = []
         for key, label in PERSONA_FIELDS:
-            val = self.get_field(key)
+            val = self.get_field(key, role_id)
             if not val:
                 continue
             if key == "persona_core":
                 core_lines.append(val)
             else:
                 core_lines.append(f"{label}：{val}")
-        reply_rules = self.config.get_text("reply_rules").strip()
+        reply_rules = self.get_field("reply_rules", role_id)
         if not core_lines and not reply_rules:
             return ""
         parts.append("【角色设定】")
@@ -181,8 +237,8 @@ class Persona:
         parts.append("【表达要求】用自然的口语回复，像真人聊天一样简短、有情绪；不要使用旁白或括号动作描写，除非角色设定要求。")
         return "\n".join(parts)
 
-    def stable_hash(self) -> str:
-        return fingerprint(self.system_prompt())[:16]
+    def stable_hash(self, role_id: str = "") -> str:
+        return fingerprint(self.system_prompt(role_id))[:16]
 
     # ------------------------------------------------------------------ 数值与名单
     def initial_values(self) -> dict[str, float]:

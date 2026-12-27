@@ -394,6 +394,7 @@ class ProactiveEngine:
         umo: str,
         *,
         max_tokens: int = 0,
+        role_id: str = "default",
     ) -> tuple[str, str, str]:
         """调 provider 生成文本，返回 (ok_text, code, detail)。"""
         if self.provider is None:
@@ -401,7 +402,7 @@ class ProactiveEngine:
         system_prompt = ""
         try:
             if self.persona is not None:
-                system_prompt = self.persona.system_prompt()
+                system_prompt = self.persona.system_prompt(role_id)
         except Exception:
             system_prompt = ""
         provider_name = str(self.config.get_str("proactive_llm_provider_id", "") or "")
@@ -545,7 +546,7 @@ class ProactiveEngine:
             f"你最近说过：{recent[:120]}\n"
             "只回答 YES 或 NO，不要解释。"
         )
-        text, code, _detail = await self._generate(gate_prompt, umo, max_tokens=8)
+        text, code, _detail = await self._generate(gate_prompt, umo, max_tokens=8, role_id=role_id)
         if code != E.OK or not str(text or "").strip():
             return True, ""
         low = str(text).strip().lower()
@@ -1011,7 +1012,7 @@ class ProactiveEngine:
         persona_name = ""
         try:
             if self.persona is not None:
-                persona_name = self.persona.name()
+                persona_name = self.persona.name(role_id=role_id)
         except Exception:
             persona_name = ""
 
@@ -1036,7 +1037,7 @@ class ProactiveEngine:
                 period=period,
                 persona_name=persona_name,
             )
-            text, code, detail = await self._generate(prompt, umo)
+            text, code, detail = await self._generate(prompt, umo, role_id=role_id)
             if code != E.OK:
                 return {
                     "ok": False,
@@ -1145,7 +1146,7 @@ class ProactiveEngine:
             period=period,
             persona_name=persona_name,
         )
-        text, code, detail = await self._generate(prompt, umo)
+        text, code, detail = await self._generate(prompt, umo, role_id=role_id)
         if code != E.OK:
             self.delivery.record_failure(
                 umo,
@@ -1190,7 +1191,7 @@ class ProactiveEngine:
                 + f"\n\n【补救】上一次的输出不合格（{vr.code}: {vr.detail}）。"
                 + "请仍然按上面的任务重写一条合格消息，只输出要发的那条消息本身，不要解释、不要加引号。"
             )
-            text2, code2, detail2 = await self._generate(remedy_prompt, umo)
+            text2, code2, detail2 = await self._generate(remedy_prompt, umo, role_id=role_id)
             if code2 != E.OK:
                 break
             vr = verify_text(text2, self.config, **verify_kw)
@@ -1563,7 +1564,7 @@ class ProactiveEngine:
                 + f"\n上一次的输出不合格（{vr.code}: {vr.detail}）。"
                 + "\n请仍然按上面的任务重新写一条自然、口语化的消息，只输出消息本身，不要解释、不要加引号、不要提“主动消息”。"
             )
-            text2, code2, detail2 = await self._generate(remedy_prompt, umo)
+            text2, code2, detail2 = await self._generate(remedy_prompt, umo, role_id=role_id)
             if code2 != E.OK:
                 break
             vr2 = verify_text(text2, self.config, **verify_kw)

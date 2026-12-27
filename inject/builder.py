@@ -269,10 +269,10 @@ class InjectBuilder:
         self.outfit = outfit if outfit is not None else OutfitManager(config, db, clock, persona)
 
     # ------------------------------------------------------------------ 稳定块
-    def stable_system(self) -> str:
+    def stable_system(self, role_id: str = "") -> str:
         if not self.config.get_bool("system_stable_enabled", True):
             return ""
-        return self.persona.system_prompt()
+        return self.persona.system_prompt(role_id)
 
     # ------------------------------------------------------------------ 动态块
     def _activity_mode(self) -> str:
@@ -612,11 +612,11 @@ class InjectBuilder:
         return specs
 
     def build(self, ctx: InjectContext) -> InjectionResult:
-        result = InjectionResult(stable=self.stable_system(), mode="m1")
-        if not self.config.get_bool("enabled", True) or not self.config.get_bool("inject_enabled", True):
-            return result
         if not ctx.role_id:
             ctx.role_id = self.config.role_for(ctx.user_id)
+        result = InjectionResult(stable=self.stable_system(ctx.role_id), mode="m1")
+        if not self.config.get_bool("enabled", True) or not self.config.get_bool("inject_enabled", True):
+            return result
 
         specs = self._block_specs(ctx)
         # 单块裁剪
