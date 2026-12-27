@@ -22,7 +22,7 @@ PLUGIN_NAME = "astrbot_plugin_humanoid_companion"
 # 配置里这些片段视为敏感，读接口一律打码
 _SECRET_PARTS = ("token", "secret", "password", "api_key", "cookie")
 
-_VERSION = "1.0.0-beta.15"
+_VERSION = "1.0.0-beta.16"
 
 # 这些配置键的值是 AstrBot 的 provider id，面板里应渲染成下拉框而不是手动输入
 _PROVIDER_KEY_KINDS = {
@@ -293,10 +293,34 @@ class PanelService:
         except Exception:
             return "default"
 
+    def _builtin_role_id(self) -> str:
+        """内置默认角色的当前 ID（可能被「改 ID」改过，初始为 default）。"""
+        try:
+            getter = getattr(self.config, "builtin_role_id", None)
+            if callable(getter):
+                return str(getter() or "default")
+        except Exception:
+            pass
+        return "default"
+
+    def _default_target(self, bindings: dict[str, str] | None = None) -> str:
+        """未绑定 QQ 的消息实际走哪个角色：`*` 绑定优先，其次内置角色。"""
+        if bindings is None:
+            try:
+                bindings = (
+                    {str(k): str(v) for k, v in self.config.role_bindings().items()}
+                    if self.config is not None
+                    else {}
+                )
+            except Exception:
+                bindings = {}
+        star = str(bindings.get("*") or "").strip()
+        return star or self._builtin_role_id()
+
     # ── 角色（多角色绑定）──────────────────────────────────
     _ROLE_BAD_CHARS = set("=,:;，；{}[]\"'` \t\r\n")
 
-    def _valid_role_id(self, raw: str) -> tuple[bool, str]:
+    def _valid_role_id(self, raw: str, *, allow_builtin: bool = False) -> tuple[bool, str]:
         rid = str(raw or "").strip()
         if not rid:
             return False, "角色 ID 不能为空。"
@@ -304,7 +328,7 @@ class PanelService:
             return False, "角色 ID 不能超过 32 个字符。"
         if rid == "*":
             return False, "角色 ID 不能是 *。"
-        if rid.lower() == "default":
+        if not allow_builtin and (rid.lower() == "default" or rid == self._builtin_role_id()):
             return False, "default 是内置角色，不能重复创建。"
         if any(c in self._ROLE_BAD_CHARS for c in rid):
             return False, "角色 ID 不能包含 = , : ; { } [ ] 引号或空白字符。"
@@ -333,12 +357,14 @@ class PanelService:
     def roles(self) -> dict[str, Any]:
         """角色列表 + 绑定关系 + 数据量（供面板「角色」页签）。"""
         cfg = self.config
+        builtin = self._builtin_role_id()
         out: dict[str, Any] = {
             "ok": True,
             "roles": [],
             "bindings": {},
-            "default_role": "default",
-            "default_target": "default",
+            "default_role": builtin,
+            "builtin_role": builtin,
+            "default_target": builtin,
             "current_role": self.role_id(),
         }
         if cfg is None:
@@ -350,8 +376,8 @@ class PanelService:
         except Exception as exc:
             out["error"] = f"解析 role_bindings 失败：{exc}"
             bindings = {}
-        out["default_target"] = bindings.get("*", "default") or "default"
-        ordered: list[str] = ["default"]
+        out["default_target"] = self._default_target(bindings)
+        ordered: list[str] = [builtin]
         for rid in bindings.values():
             if rid and rid not in ordered:
                 ordered.append(rid)
@@ -380,8 +406,8 @@ class PanelService:
                 {
                     "id": rid,
                     "name": (str(getattr(rec, "name", "") or "") or rid) if rec is not None else rid,
-                    "builtin": rid == "default",
-                    "exists": rid == "default" or rec is not None,
+                    "builtin": rid == builtin,
+                    "exists": rid == builtin or rec is not None,
                     "users": users_of.get(rid, []),
                     "counts": counts,
                     "created_at": int(getattr(rec, "created_at", 0) or 0) if rec is not None else 0,
@@ -440,10 +466,13 @@ class PanelService:
             return {"ok": False, "error": "显示名称不能为空。"}
         if len(nm) > 64:
             return {"ok": False, "error": "显示名称不能超过 64 个字符。"}
+        builtin = self._builtin_role_id()
         try:
-            exists = rid == "default" or self.db.get_role(rid) is not None
+            exists = rid == builtin or rid == "default" or self.db.get_role(rid) is not None
             if not exists:
                 return {"ok": False, "error": f"角色 {rid} 不存在。"}
+            if rid == "default" and builtin != "default":
+                rid = builtin
             self.db.ensure_role(rid, rid)
             self.db.update_role(rid, name=nm)
         except Exception as exc:
@@ -455,8 +484,11 @@ class PanelService:
         """把某角色设为默认（未绑定 QQ 的消息走这个角色）。"""
         if self.config is None or self.db is None:
             return {"ok": False, "error": "插件未就绪"}
-        rid = str(role_id or "").strip() or "default"
-        if rid != "default":
+        builtin = self._builtin_role_id()
+        rid = str(role_id or "").strip() or builtin
+        if rid == "default" and builtin != "default":
+            rid = builtin
+        if rid != builtin:
             ok, rid = self._valid_role_id(rid)
             if not ok:
                 return {"ok": False, "error": rid}
@@ -469,7 +501,7 @@ class PanelService:
             bindings = {str(k): str(v) for k, v in self.config.role_bindings().items()}
         except Exception:
             bindings = {}
-        if rid == "default":
+        if rid == builtin:
             bindings.pop("*", None)
         else:
             bindings["*"] = rid
@@ -487,13 +519,23 @@ class PanelService:
         ok, uid = self._valid_user_id(user_id)
         if not ok:
             return {"ok": False, "error": uid}
-        rid = str(role_id or "").strip() or "default"
-        if rid != "default":
+        builtin = self._builtin_role_id()
+        rid = str(role_id or "").strip() or builtin
+        if rid == "default":
+            rid = builtin
+        if rid != builtin:
             ok2, rid = self._valid_role_id(rid)
             if not ok2:
                 return {"ok": False, "error": rid}
             if self.db is None or self.db.get_role(rid) is None:
                 return {"ok": False, "error": f"角色 {rid} 不存在，请先创建。"}
+        elif self.db is not None and rid == builtin:
+            # 兼容：内置角色可能还没有 roles 行，绑定/展示时补一行
+            try:
+                if rid != "default" and self.db.get_role(rid) is None:
+                    self.db.ensure_role(rid, rid)
+            except Exception:
+                pass
         try:
             bindings = {str(k): str(v) for k, v in cfg.role_bindings().items()}
         except Exception:
@@ -527,47 +569,189 @@ class PanelService:
         self._audit("role_unbind", uid)
         return {"ok": True, "user_id": uid, "removed": True, "bindings": bindings}
 
-    def role_delete(self, role_id: str) -> dict[str, Any]:
+    def role_delete(self, role_id: str, *, force: bool = False) -> dict[str, Any]:
+        """删除角色：自动解除指向它的 QQ 绑定（含默认 `*`），未绑定用户回退到内置角色。
+
+        角色仍有关系/事件/记忆时默认拒绝；传 `force=True` 会一并清理这些数据。
+        """
         cfg = self.config
         if self.db is None:
             return {"ok": False, "error": "数据库未就绪"}
         rid = str(role_id or "").strip()
         if not rid:
             return {"ok": False, "error": "角色 ID 不能为空。"}
-        if rid.lower() == "default":
-            return {"ok": False, "error": "default 是内置角色，不能删除。"}
+        builtin = self._builtin_role_id()
+        if rid.lower() == "default" or rid == builtin:
+            return {"ok": False, "error": f"{builtin} 是内置默认角色，不能删除。"}
         try:
             if self.db.get_role(rid) is None:
                 return {"ok": False, "error": f"角色 {rid} 不存在。"}
         except Exception as exc:
             return {"ok": False, "error": f"查询角色失败：{exc}"}
-        bindings = {}
+        bindings: dict[str, str] = {}
         if cfg is not None:
             try:
                 bindings = {str(k): str(v) for k, v in cfg.role_bindings().items()}
             except Exception:
                 bindings = {}
         bound = [u for u, r in bindings.items() if r == rid]
-        if bound:
-            return {"ok": False, "error": f"角色 {rid} 还绑定着 QQ：{', '.join(bound)}，请先解绑。"}
         try:
             counts = self.db.role_counts(rid)
         except Exception:
             counts = {}
-        if any(int(v or 0) for v in counts.values()):
+        has_data = any(int(v or 0) for v in counts.values())
+        if has_data and not force:
             return {
                 "ok": False,
                 "error": (
                     f"角色 {rid} 仍有数据（关系 {counts.get('relations', 0)} / 事件 {counts.get('events', 0)}"
-                    f" / 记忆 {counts.get('memories', 0)}），为避免误删不删除。"
+                    f" / 记忆 {counts.get('memories', 0)}）；确认要连同数据一起删除请传 force=1。"
                 ),
+                "has_data": True,
+                "counts": counts,
             }
+        removed: list[str] = []
+        for u in bound:
+            bindings.pop(u, None)
+            removed.append(u)
+        if removed and cfg is not None:
+            try:
+                self._save_bindings(bindings)
+            except Exception as exc:
+                return {"ok": False, "error": f"解除绑定失败：{exc}"}
+        purged: dict[str, Any] = {}
         try:
-            self.db.delete_role(rid)
+            if has_data:
+                purged = self.db.purge_role(rid)
+                self.db.delete_role(rid)
+            else:
+                self.db.delete_role(rid)
         except Exception as exc:
             return {"ok": False, "error": f"删除角色失败：{exc}"}
-        self._audit("role_delete", rid)
-        return {"ok": True, "role_id": rid}
+        fallback = self._default_target(bindings)
+        self._audit("role_delete", rid + (" force=1" if has_data else ""))
+        return {
+            "ok": True,
+            "role_id": rid,
+            "removed_bindings": removed,
+            "fallback": fallback,
+            "default_target": fallback,
+            "purged": purged,
+        }
+
+    def role_change_id(self, old_id: str, new_id: str, *, name: str = "") -> dict[str, Any]:
+        """修改角色 ID：迁移该角色的全部数据（role_id 表列 + meta 键）并更新绑定。"""
+        cfg = self.config
+        if cfg is None or self.db is None:
+            return {"ok": False, "error": "插件未就绪"}
+        old = str(old_id or "").strip()
+        if not old:
+            return {"ok": False, "error": "原角色 ID 不能为空。"}
+        builtin = self._builtin_role_id()
+        try:
+            exists = old == builtin or old == "default" or self.db.get_role(old) is not None
+        except Exception as exc:
+            return {"ok": False, "error": f"查询角色失败：{exc}"}
+        if not exists:
+            return {"ok": False, "error": f"角色 {old} 不存在。"}
+        if old == "default" and builtin != "default":
+            old = builtin
+        ok, nid = self._valid_role_id(new_id, allow_builtin=True)
+        if not ok:
+            return {"ok": False, "error": nid}
+        if nid == old:
+            return {"ok": False, "error": "新旧角色 ID 相同，无需修改。"}
+        if nid.lower() == "default" and old != builtin:
+            return {"ok": False, "error": "default 是内置角色保留名，普通角色不能改成 default。"}
+        if nid.lower() != "default" and nid == builtin:
+            return {"ok": False, "error": f"角色 ID {nid} 是内置角色，不能重复使用。"}
+        try:
+            if self.db.get_role(nid) is not None:
+                return {"ok": False, "error": f"角色 {nid} 已存在，请换一个 ID。"}
+        except Exception as exc:
+            return {"ok": False, "error": f"查询角色失败：{exc}"}
+        is_builtin = old == builtin
+        old_rec = None
+        try:
+            old_rec = self.db.get_role(old)
+        except Exception:
+            old_rec = None
+        nm = str(name or "").strip() or (str(getattr(old_rec, "name", "") or "") or old)
+        try:
+            self.db.ensure_role(old, nm)
+            self.db.ensure_role(nid, nm)
+            migrated = self.db.migrate_role_id(old, nid)
+            self.db.delete_role(old)
+        except Exception as exc:
+            return {"ok": False, "error": f"迁移角色数据失败：{exc}"}
+        bindings: dict[str, str] = {}
+        try:
+            bindings = {str(k): str(v) for k, v in cfg.role_bindings().items()}
+        except Exception:
+            bindings = {}
+        changed = [u for u, r in bindings.items() if r == old]
+        for u in changed:
+            bindings[u] = nid
+        if is_builtin:
+            try:
+                self.db.set_meta("builtin_role_id", nid)
+            except Exception:
+                pass
+            try:
+                cfg.set_builtin_role_id(nid)
+            except Exception:
+                pass
+        try:
+            self._save_bindings(bindings)
+        except Exception as exc:
+            return {"ok": False, "error": f"角色数据已迁移，但保存绑定失败：{exc}", "partial": True}
+        self._audit("role_change_id", f"{old} -> {nid}" + (" builtin=1" if is_builtin else ""))
+        return {
+            "ok": True,
+            "old_id": old,
+            "role_id": nid,
+            "name": nm,
+            "builtin": is_builtin,
+            "migrated": migrated,
+            "bindings": bindings,
+            "default_target": self._default_target(bindings),
+        }
+
+    def relation_update(self, role_id: str, user_id: str, field: str, value: Any) -> dict[str, Any]:
+        """面板直接修改某关系数值（与 `/companion state set` 相同语义）。"""
+        state = getattr(self.plugin, "state", None)
+        if state is None:
+            return {"ok": False, "error": "状态管理器未就绪"}
+        rid = str(role_id or "").strip() or self.role_id()
+        uid = str(user_id or "").strip()
+        if not uid:
+            return {"ok": False, "error": "user_id 不能为空。"}
+        fld = str(field or "").strip()
+        try:
+            from ..commands import STATE_FIELDS
+        except Exception:
+            STATE_FIELDS = {}
+        if fld not in STATE_FIELDS:
+            return {"ok": False, "error": f"不支持的字段：{fld}。"}
+        try:
+            num = float(value)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": f"值不合法：{value!r}。"}
+        try:
+            rel = state.get_or_create(rid, uid)
+            ok = state.set_field(rel, fld, num)
+        except Exception as exc:
+            return {"ok": False, "error": f"修改失败：{exc}"}
+        if not ok:
+            return {"ok": False, "error": f"设置失败：{fld} 值不合法或超出范围（{value!r}）。"}
+        return {
+            "ok": True,
+            "role_id": rid,
+            "user_id": uid,
+            "field": fld,
+            "label": STATE_FIELDS.get(fld, fld),
+            "value": getattr(rel, fld),
+        }
 
     # ── 概览 ──────────────────────────────────────────────────
     def overview(self, umo: str = "") -> dict[str, Any]:
@@ -611,6 +795,7 @@ class PanelService:
                         "affinity": r.affinity,
                         "trust": r.trust,
                         "intimacy": r.intimacy,
+                        "libido": getattr(r, "libido", 0.0),
                         "mood": r.mood,
                         "energy": r.energy,
                         "social_energy": r.social_energy,
@@ -1544,7 +1729,31 @@ class PanelService:
         async def _role_delete(**kwargs: Any):
             params = await self._read_params()
             return self._json_response(
-                self.role_delete(str(params.get("role_id") or params.get("id") or ""))
+                self.role_delete(
+                    str(params.get("role_id") or params.get("id") or ""),
+                    force=bool(params.get("force") or params.get("purge")),
+                )
+            )
+
+        async def _role_change_id(**kwargs: Any):
+            params = await self._read_params()
+            return self._json_response(
+                self.role_change_id(
+                    str(params.get("old_id") or params.get("role_id") or params.get("id") or ""),
+                    str(params.get("new_id") or params.get("new_role_id") or params.get("new") or ""),
+                    name=str(params.get("name") or ""),
+                )
+            )
+
+        async def _relation_update(**kwargs: Any):
+            params = await self._read_params()
+            return self._json_response(
+                self.relation_update(
+                    str(params.get("role_id") or ""),
+                    str(params.get("user_id") or params.get("uid") or ""),
+                    str(params.get("field") or ""),
+                    params.get("value"),
+                )
             )
 
         async def _diagnostics(**kwargs: Any):
@@ -1571,7 +1780,9 @@ class PanelService:
             ("/panel/roles/default", _role_default, ["POST"], "把角色设为默认"),
             ("/panel/roles/bind", _role_bind, ["POST"], "绑定 QQ 到角色"),
             ("/panel/roles/unbind", _role_unbind, ["POST"], "解绑 QQ 角色"),
-            ("/panel/roles/delete", _role_delete, ["POST"], "删除空角色"),
+            ("/panel/roles/delete", _role_delete, ["POST"], "删除角色（自动解绑，可 force 清理数据）"),
+            ("/panel/roles/change-id", _role_change_id, ["POST"], "修改角色 ID（迁移数据与绑定）"),
+            ("/panel/relation/update", _relation_update, ["POST"], "修改关系数值"),
             ("/panel/diagnostics", _diagnostics, ["GET"], "自检诊断"),
         ]
         for sub, handler, methods, desc in handlers:

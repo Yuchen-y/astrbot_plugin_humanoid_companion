@@ -246,12 +246,14 @@ def test_panel_register_routes(tmp_path, clock):
     plugin.clock = clock
     ctx = FakeContext()
     routes = plugin.panel.register(ctx)
-    assert len(routes) == 22
+    assert len(routes) == 24
     assert all(r.startswith("/astrbot_plugin_humanoid_companion/panel/") for r in routes)
     assert "/astrbot_plugin_humanoid_companion/panel/memory/restore" in routes
     assert "/astrbot_plugin_humanoid_companion/panel/memory/audit" in routes
     assert "/astrbot_plugin_humanoid_companion/panel/events" in routes
     assert "/astrbot_plugin_humanoid_companion/panel/backup/download" in routes
+    assert "/astrbot_plugin_humanoid_companion/panel/roles/change-id" in routes
+    assert "/astrbot_plugin_humanoid_companion/panel/relation/update" in routes
     for extra in (
         "roles", "roles/create", "roles/rename", "roles/default",
         "roles/bind", "roles/unbind", "roles/delete",
@@ -560,13 +562,18 @@ def test_panel_roles_create_bind_and_delete(tmp_path, clock):
     assert panel.role_bind("*", "小猫")["ok"] is True
     assert plugin.config.role_for("99999") == "小猫"
 
-    # 删除保护：仍绑定 → 拒绝；解绑后空角色 → 允许
-    assert panel.role_delete("小猫")["ok"] is False
-    assert panel.role_unbind("*")["ok"] is True
+    # 删除时自动解除绑定（含默认 *），未绑定用户回退到内置 default
     assert panel.role_unbind("nobody")["ok"] is True and panel.role_unbind("nobody")["removed"] is False
     assert panel.role_delete("default")["ok"] is False
     deleted = panel.role_delete("小猫")
     assert deleted["ok"] is True
+    assert deleted["removed_bindings"] == ["*"]
+    assert plugin.config.role_for("99999") == "default"
+    assert [r["id"] for r in panel.roles()["roles"]] == ["default"]
+    # 重新创建空角色后仍可解绑并删除
+    assert panel.role_create("小猫")["ok"] is True
+    assert panel.role_unbind(UID)["ok"] is True
+    assert panel.role_delete("小猫")["ok"] is True
     assert [r["id"] for r in panel.roles()["roles"]] == ["default"]
 
 
@@ -581,7 +588,13 @@ def test_panel_role_delete_protects_data(tmp_path, clock):
         )
     )
     res = panel.role_delete("小猫")
-    assert res["ok"] is False and "仍有数据" in res["error"]
+    assert res["ok"] is False and "仍有数据" in res["error"] and res.get("has_data") is True
+    # force=True 时连同数据一起清理
+    forced = panel.role_delete("小猫", force=True)
+    assert forced["ok"] is True
+    assert plugin.db.get_role("小猫") is None
+    assert plugin.db.list_relations("小猫") == []
+    assert [r["id"] for r in panel.roles()["roles"]] == ["default"]
 
 
 def test_panel_view_html_has_roles_tab_and_overview_stats_fallback():

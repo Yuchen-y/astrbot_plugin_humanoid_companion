@@ -43,7 +43,7 @@ except Exception:  # 独立测试环境：提供最小桩
 
     class _FilterStub:  # type: ignore
         EventMessageType = type("EventMessageType", (), {"ALL": 0})
-        PermissionType = type("PermissionType", (), {"ADMIN": 0, "MEMBER": 1})
+        PermissionType = type("PermissionType", (), {"ADMIN": 1, "MEMBER": 2, "GROUP_ADMIN": 4, "SHARED_GROUP_ADMIN": 8})
 
         @staticmethod
         def event_message_type(*args: Any, **kwargs: Any):
@@ -76,7 +76,9 @@ except Exception:  # 独立测试环境：提供最小桩
         @staticmethod
         def command_group(*args: Any, **kwargs: Any):
             def deco(fn):
-                return _CmdGroupStub(*args, **kwargs)
+                grp = _CmdGroupStub(*args, **kwargs)
+                grp._wrapped = fn
+                return grp
 
             return deco
 
@@ -105,7 +107,7 @@ except Exception:  # 独立测试环境：提供最小桩
         """测试环境下的指令组桩：支持 `.group()` / `.command()` 级联装饰。"""
 
         def __init__(self, *args: Any, **kwargs: Any) -> None:
-            pass
+            self._wrapped = None
 
         def group(self, *args: Any, **kwargs: Any):
             def deco(fn):
@@ -379,7 +381,7 @@ class HumanoidCompanionPlugin(Star):
         try:
             self._build(config)
             self._ready = True
-            logger.info("[%s] 已加载（v1.0.0-beta.15）：数据目录 %s", PLUGIN_NAME, self.data_dir)
+            logger.info("[%s] 已加载（v1.0.0-beta.16）：数据目录 %s", PLUGIN_NAME, self.data_dir)
         except Exception as exc:  # 初始化失败不抛出，插件保持可查看错误
             self._error = f"{type(exc).__name__}: {exc}"
             logger.error("[%s] 初始化失败：%s", PLUGIN_NAME, self._error, exc_info=True)
@@ -402,6 +404,10 @@ class HumanoidCompanionPlugin(Star):
         tz = self.config.get_str("timezone", "Asia/Shanghai") or "Asia/Shanghai"
         self.clock = Clock(tz)
         self.db = Database(self.data_dir / "companion.db")
+        try:
+            self.config.set_builtin_role_id(str(self.db.get_meta("builtin_role_id", "default") or "default"))
+        except Exception:
+            pass
         self.persona = Persona(self.config, self.db)
         self.provider = Provider(self.config, self.db, self.context)
 
@@ -473,8 +479,15 @@ class HumanoidCompanionPlugin(Star):
         self.commands = CompanionCommands(self)
 
     def role_id(self) -> str:
-        """面板/桥接使用的默认角色（角色按用户绑定由 config.role_for 解析）。"""
-        return "default"
+        """面板/桥接使用的默认角色（未绑定 QQ 的兜底角色；可由角色页改默认/改 ID）。"""
+        try:
+            bindings = self.config.role_bindings()
+            star = str(bindings.get("*") or "").strip()
+            if star:
+                return star
+            return self.config.builtin_role_id()
+        except Exception:
+            return "default"
 
     def _data_root_for_migration(self) -> Path | None:
         """推断 AstrBot 的 data 目录（本插件数据目录的上一级）。"""
@@ -1133,100 +1146,120 @@ class HumanoidCompanionPlugin(Star):
 
     # ------------------------------------------------------------------ 命令
     @filter.command_group("companion", alias={"伴侣"})
+    @filter.permission_type(filter.PermissionType.ADMIN)
     def companion_commands(self) -> None:
-        """伴侣插件命令组：/companion <子命令> 或 /伴侣 <子命令>。"""
+        """伴侣插件命令组（默认仅管理员可用）：/companion <子命令> 或 /伴侣 <子命令>。"""
         pass
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("status")
     async def companion_status(self, event: Any, args: GreedyStr) -> Any:
         """查看角色/关系/情绪/精力/日程。"""
         yield event.plain_result(await self.commands.handle(event, f"status {args}".strip()))
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("why")
     async def companion_why(self, event: Any) -> Any:
         """查看上次注入与最近一次主动消息判定。"""
         yield event.plain_result(await self.commands.handle(event, "why"))
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("state")
     async def companion_state(self, event: Any, args: GreedyStr) -> Any:
         """查看关系数值；state set <字段> <值> 修正数值（管理员）。"""
         yield event.plain_result(await self.commands.handle(event, f"state {args}".strip()))
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("schedule")
     async def companion_schedule(self, event: Any, args: GreedyStr) -> Any:
         """查看今日日程；schedule refresh 重新生成（管理员）。"""
         yield event.plain_result(await self.commands.handle(event, f"schedule {args}".strip()))
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("persona")
     async def companion_persona(self, event: Any, args: GreedyStr) -> Any:
         """角色卡：show / edit <字段> <内容> [角色ID] / reload。"""
         yield event.plain_result(await self.commands.handle(event, f"persona {args}".strip()))
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("import-lili")
     async def companion_import_lili(self, event: Any, args: GreedyStr) -> Any:
         """迁移 lili_state 配置与状态（管理员）。"""
         yield event.plain_result(await self.commands.handle(event, f"import-lili {args}".strip()))
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("self-check")
     async def companion_self_check(self, event: Any) -> Any:
         """配置/数据库/模型/目录自检。"""
         yield event.plain_result(await self.commands.handle(event, "self-check"))
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("export")
     async def companion_export(self, event: Any, args: GreedyStr) -> Any:
         """导出配置/记忆/核心记忆/未完成话题（管理员）。"""
         yield event.plain_result(await self.commands.handle(event, f"export {args}".strip()))
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("import")
     async def companion_import(self, event: Any, args: GreedyStr) -> Any:
         """导入导出包（管理员；自动先备份）。"""
         yield event.plain_result(await self.commands.handle(event, f"import {args}".strip()))
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("backup")
     async def companion_backup(self, event: Any) -> Any:
         """备份数据库（管理员）。"""
         yield event.plain_result(await self.commands.handle(event, "backup"))
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("bridge")
     async def companion_bridge(self, event: Any, args: GreedyStr) -> Any:
         """桥接 API 调试：methods|state|relation|memories|pause|resume（管理员）。"""
         yield event.plain_result(await self.commands.handle(event, f"bridge {args}".strip()))
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("config")
     async def companion_config(self, event: Any, args: GreedyStr) -> Any:
         """配置：export|import|reset|preset <名称>（管理员）。"""
         yield event.plain_result(await self.commands.handle(event, f"config {args}".strip()))
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("memory")
     async def companion_memory(self, event: Any, args: GreedyStr) -> Any:
         """记忆：search/list/explain/stats/core/restore/archived/audit/backup/drain…"""
         yield event.plain_result(await self.commands.handle(event, f"memory {args}".strip()))
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("proactive", alias={"主动"})
     async def companion_proactive(self, event: Any, args: GreedyStr) -> Any:
         """主动消息：status|on|off|trigger|preview|budget|explain（管理员）。"""
         yield event.plain_result(await self.commands.handle(event, f"proactive {args}".strip()))
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("group", alias={"群聊"})
     async def companion_group(self, event: Any, args: GreedyStr) -> Any:
         """群聊主动：status|on|off|list（管理员）。"""
         yield event.plain_result(await self.commands.handle(event, f"group {args}".strip()))
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("role", alias={"角色"})
     async def companion_role(self, event: Any, args: GreedyStr) -> Any:
         """角色：list|create|rename|default|bind|unbind|delete（管理员）。"""
         yield event.plain_result(await self.commands.handle(event, f"role {args}".strip()))
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("history")
     async def companion_history(self, event: Any, args: GreedyStr) -> Any:
         """导入宿主历史会话（管理员）。"""
         yield event.plain_result(await self.commands.handle(event, f"history {args}".strip()))
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("debug")
     async def companion_debug(self, event: Any, args: GreedyStr) -> Any:
         """开关调试日志：on|off（管理员）。"""
         yield event.plain_result(await self.commands.handle(event, f"debug {args}".strip()))
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @companion_commands.command("help")
     async def companion_help(self, event: Any) -> Any:
         """查看伴侣插件全部命令。"""

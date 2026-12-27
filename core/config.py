@@ -198,6 +198,15 @@ class Config:
         self._raw = raw
         self._warned: set[str] = set()
         self._overrides: dict[str, Any] = {}
+        # 内置默认角色的当前 ID（随角色改 ID 变化；由插件启动时从 DB meta 同步）
+        self._builtin_role_id: str = "default"
+
+    def set_builtin_role_id(self, role_id: str) -> None:
+        rid = str(role_id or "").strip()
+        self._builtin_role_id = rid or "default"
+
+    def builtin_role_id(self) -> str:
+        return self._builtin_role_id or "default"
 
     # ------------------------------------------------------------------ 原始访问
     def _raw_get(self, key: str) -> Any:
@@ -424,7 +433,14 @@ class Config:
 
     def role_for(self, user_id: str, default: str = "default") -> str:
         bindings = self.role_bindings()
-        return bindings.get(str(user_id), bindings.get("*", default))
+        uid = str(user_id)
+        if uid in bindings:
+            return bindings[uid]
+        if "*" in bindings:
+            return bindings["*"]
+        if default and default != "default":
+            return default
+        return self.builtin_role_id()
 
     # ------------------------------------------------------------------ 导出 / 导入 / 预设 / 重置
     def effective(self) -> dict[str, Any]:

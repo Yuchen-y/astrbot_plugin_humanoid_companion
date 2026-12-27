@@ -301,6 +301,10 @@
   }
   @keyframes spin { to { transform: rotate(360deg); } }
 
+  /* ── 概览关系数值：可点击修改 ── */
+  .rel-val { cursor: pointer; border-bottom: 1px dashed var(--line2); }
+  .rel-val:hover { color: var(--accent); border-bottom-color: var(--accent); }
+
   /* ── 页内弹窗（插件视图在 sandbox iframe 中，window.prompt/alert/confirm 会被拦截） ── */
   .modal-mask {
     position: fixed; inset: 0; z-index: 80; display: none;
@@ -665,6 +669,25 @@
     return '<div class="' + cls + '"' + go + '><div class="k"><span class="dot"></span>' + esc(label) +
       '</div><div class="v">' + (on ? "已开启" : "未开启") + "</div></div>";
   }
+  async function editRelationValue(el) {
+    const uid = el.dataset.relEdit || "";
+    const field = el.dataset.relField || "";
+    const label = el.dataset.relLabel || field;
+    const cur = el.dataset.relValue || "";
+    if (!uid || !field) return;
+    const next = await askText("修改 " + uid + " 的" + label + "（" + field + "）", cur,
+      { placeholder: "新数值（0~100 之间，允许小数）", okText: "保存" });
+    if (next == null) return;
+    const raw = String(next).trim();
+    if (raw === "") { toast("数值不能为空", true); return; }
+    const num = Number(raw);
+    if (!isFinite(num)) { toast("请输入合法数字", true); return; }
+    try {
+      const res = await apiPost("/panel/relation/update", { role_id: state.overviewRole || "", user_id: uid, field: field, value: num });
+      if (res && res.ok) { toast("已把 " + uid + " 的" + label + "改为 " + res.value, false, true); loadOverview(); }
+      else { toast("修改失败：" + esc((res && res.error) || "未知错误"), true); }
+    } catch (e) { toast("修改失败：" + esc((e && e.message) || e), true); }
+  }
   async function loadOverview() {
     const box = $("overview-body");
     box.innerHTML = loadingBox();
@@ -676,8 +699,20 @@
         return;
       }
       const sw = d.switches || {};
+      state.overviewRole = d.role_id || "default";
+      const relCell = (uid, field, label, val) =>
+        '<span class="rel-val" data-rel-edit="' + esc(uid) + '" data-rel-field="' + field + '" data-rel-label="' + label +
+        '" data-rel-value="' + esc(val != null ? val : "") + '" title="点击修改' + label + '">' + esc(val != null ? val : "-") + "</span>";
       const rels = (d.relations || []).map((r) => [
-        esc(r.user_id), esc(r.affinity), esc(r.trust), esc(r.intimacy), esc(r.mood), esc(r.energy), esc(r.social_energy), esc(r.relation_stage)
+        esc(r.user_id),
+        relCell(r.user_id, "affinity", "好感", r.affinity),
+        relCell(r.user_id, "trust", "信任", r.trust),
+        relCell(r.user_id, "intimacy", "亲密", r.intimacy),
+        relCell(r.user_id, "libido", "情欲", r.libido),
+        relCell(r.user_id, "mood", "心情", r.mood),
+        relCell(r.user_id, "energy", "精力", r.energy),
+        relCell(r.user_id, "social_energy", "社交", r.social_energy),
+        esc(r.relation_stage),
       ]);
       const mem = d.memory || {};
       const store = mem.store || mem;
@@ -694,13 +729,15 @@
         switchTile("桥接 API", sw.bridge_enabled, "bridge_enabled") +
         "</div>" +
         '<h2 style="margin-top:18px">关系</h2>' +
-        table(["用户", "好感", "信任", "亲密", "心情", "精力", "社交", "阶段"], rels);
+        table(["用户", "好感", "信任", "亲密", "情欲", "心情", "精力", "社交", "阶段"], rels);
     } catch (e) {
       box.innerHTML = errBox(e);
     }
   }
 
   $("overview-body").addEventListener("click", (ev) => {
+    const rel = ev.target.closest("[data-rel-edit]");
+    if (rel) { editRelationValue(rel); return; }
     const go = ev.target.closest("[data-go]");
     if (!go) return;
     const tab = go.dataset.go;
@@ -827,7 +864,10 @@
         const users = (r.users || []).length
           ? r.users.map((u) => badge(u === "*" ? "所有人默认" : u, u === "*" ? "warn" : "info")).join(" ")
           : '<span class="faint">（未绑定）</span>';
-        const acts = ['<button class="ghost role-rename" data-role-rename="' + esc(r.id) + '" data-role-name="' + esc(r.name || r.id) + '">改名</button>'];
+        const acts = [
+          '<button class="ghost role-rename" data-role-rename="' + esc(r.id) + '" data-role-name="' + esc(r.name || r.id) + '">改名</button>',
+          '<button class="ghost role-change-id" data-role-change-id="' + esc(r.id) + '">改 ID</button>',
+        ];
         if (!isDef) acts.push('<button class="ghost role-default" data-role-default="' + esc(r.id) + '">设为默认</button>');
         if (!r.builtin) acts.push('<button class="ghost role-del" data-role-del="' + esc(r.id) + '">删除</button>');
         return [
@@ -903,13 +943,48 @@
       } else { toast("解绑失败：" + esc((res && res.error) || "未知错误"), true); }
     } catch (e) { toast("解绑失败：" + esc((e && e.message) || e), true); }
   }
-  async function deleteRole(rid) {
-    const yes = await askConfirm("删除角色 " + rid + "？", "仅允许删除空角色（未绑定 QQ 且没有数据）。此操作不可撤销。", "删除");
+  async function changeRoleId(rid) {
+    const next = await askText("修改角色 " + rid + " 的 ID", rid,
+      { placeholder: "新的角色 ID（不能含 = , : ; 空白）", okText: "下一步" });
+    if (next == null) return;
+    const nid = String(next).trim();
+    if (!nid) { toast("新角色 ID 不能为空", true); return; }
+    if (nid === rid) { toast("新旧角色 ID 相同，无需修改", true); return; }
+    const yes = await askConfirm("修改角色 ID：" + rid + " → " + nid + "？",
+      "该角色的关系、事件、记忆、日程等数据与 QQ 绑定会一起迁移到新 ID（旧 ID 将被删除）。此操作不可撤销。", "确认修改");
     if (!yes) return;
     try {
-      const res = await apiPost("/panel/roles/delete", { role_id: rid });
-      if (res && res.ok) { toast("已删除角色 " + rid, false, true); loadRoles(); }
-      else { toast("删除失败：" + esc((res && res.error) || "未知错误"), true); }
+      const res = await apiPost("/panel/roles/change-id", { old_id: rid, new_id: nid });
+      if (res && res.ok) {
+        const mig = res.migrated || {};
+        const moved = Object.values(mig.tables || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+        toast("已把 " + rid + " 改为 " + nid + "（迁移 " + moved + " 行数据）", false, true);
+        loadRoles();
+      } else { toast("改 ID 失败：" + esc((res && res.error) || "未知错误"), true); }
+    } catch (e) { toast("改 ID 失败：" + esc((e && e.message) || e), true); }
+  }
+  async function deleteRole(rid) {
+    const yes = await askConfirm("删除角色 " + rid + "？",
+      "该角色上的 QQ 绑定会自动解除，未绑定用户回退到默认角色。此操作不可撤销。", "删除");
+    if (!yes) return;
+    try {
+      let res = await apiPost("/panel/roles/delete", { role_id: rid });
+      if (res && res.ok) {
+        const extra = (res.removed_bindings && res.removed_bindings.length) ? "（已解绑 " + res.removed_bindings.length + " 个 QQ）" : "";
+        toast("已删除角色 " + rid + extra + "，未绑定用户回退到 " + (res.fallback || "default"), false, true);
+        loadRoles();
+        return;
+      }
+      if (res && res.has_data) {
+        const yes2 = await askConfirm("角色 " + rid + " 仍有数据",
+          "该角色还有关系 / 事件 / 记忆数据。继续会把这些数据一并清理，且不可恢复。", "连同数据一起删除");
+        if (!yes2) return;
+        res = await apiPost("/panel/roles/delete", { role_id: rid, force: true });
+        if (res && res.ok) { toast("已删除角色 " + rid + " 及其数据", false, true); loadRoles(); }
+        else { toast("删除失败：" + esc((res && res.error) || "未知错误"), true); }
+        return;
+      }
+      toast("删除失败：" + esc((res && res.error) || "未知错误"), true);
     } catch (e) { toast("删除失败：" + esc((e && e.message) || e), true); }
   }
 
@@ -1297,6 +1372,8 @@
   $("roles-body").addEventListener("click", (ev) => {
     const ren = ev.target.closest("button[data-role-rename]");
     if (ren) { renameRole(ren.dataset.roleRename, ren.dataset.roleName); return; }
+    const chg = ev.target.closest("button[data-role-change-id]");
+    if (chg) { changeRoleId(chg.dataset.roleChangeId); return; }
     const def = ev.target.closest("button[data-role-default]");
     if (def) { setDefaultRole(def.dataset.roleDefault); return; }
     const b = ev.target.closest("button[data-role-del]");

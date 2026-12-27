@@ -50,11 +50,12 @@ HELP_TEXT = """【伴侣插件命令】
 /companion proactive [status|on|off|trigger|preview|budget|explain]  主动消息（管理员）
 /companion role [list]         查看角色、默认角色与 QQ 绑定（管理员）
 /companion role create <角色ID> [显示名] [--default]  创建角色；--default 同时设为默认（管理员）
-/companion role rename <角色ID> <名称>  给角色改名（含 default；管理员）
+/companion role rename <角色ID> <名称>  给角色改显示名（含内置角色；管理员）
+/companion role change-id <旧ID> <新ID>  修改角色 ID，迁移该角色全部数据与绑定（管理员）
 /companion role default <角色ID>  设为默认角色（未绑定 QQ 使用；管理员）
 /companion role bind <QQ> <角色ID>  把 QQ 绑定到角色（管理员）
 /companion role unbind <QQ>    解绑 QQ 的角色（管理员）
-/companion role delete <角色ID>  删除空角色（管理员）
+/companion role delete <角色ID> [--force]  删除角色（自动解绑；--force 连同数据清理；管理员）
 /companion group [status|on|off|list]  群聊主动状态（管理员）
 /companion history import [--dry-run]  导入宿主历史会话（同 memory import-history）
 /companion debug on|off        开关调试日志（管理员）
@@ -340,7 +341,7 @@ class CompanionCommands:
                     + ("［默认］" if r["id"] == dflt_target else "")
                     + f" 绑定：{users}；关系 {c.get('relations', 0)} / 事件 {c.get('events', 0)} / 记忆 {c.get('memories', 0)}"
                 )
-            lines.append("提示：/companion role create <角色ID> [显示名] [--default] 创建；/companion role rename <ID> <名称> 改名；/companion role default <ID> 设默认；/companion role bind <QQ> <角色ID> 绑定。")
+            lines.append("提示：/companion role create <角色ID> [显示名] [--default] 创建；/companion role rename <ID> <名称> 改名/改显示名；/companion role change-id <旧ID> <新ID> 改角色 ID（迁移数据）；/companion role default <ID> 设默认；/companion role bind <QQ> <角色ID> 绑定。")
             return "\n".join(lines)
         if sub in ("create", "new", "创建"):
             if not args:
@@ -377,10 +378,38 @@ class CompanionCommands:
             return f"已解绑 {args[0]}。" if res.get("removed") else f"{args[0]} 未绑定任何角色。"
         if sub in ("delete", "del", "删除"):
             if not args:
-                return "用法：/companion role delete <角色ID>"
-            res = panel.role_delete(args[0])
-            return f"已删除角色 {res['role_id']}。" if res.get("ok") else f"删除失败：{res.get('error')}"
-        return "用法：/companion role [list|create <ID> [名] [--default]|rename <ID> <名>|default <ID>|bind <QQ> <ID>|unbind <QQ>|delete <ID>]"
+                return "用法：/companion role delete <角色ID> [--force]"
+            force = "--force" in args or "-f" in args or "强制" in args
+            rid = [a for a in args if a not in ("--force", "-f", "强制")][0]
+            res = panel.role_delete(rid, force=force)
+            if not res.get("ok"):
+                err = str(res.get("error") or "")
+                if res.get("has_data") and "force=1" in err:
+                    err = err.replace("传 force=1", "加 --force")
+                return f"删除失败：{err}"
+            extra = ""
+            if res.get("removed_bindings"):
+                extra += f"已解绑 {len(res['removed_bindings'])} 个 QQ 绑定；"
+            extra += f"未绑定用户回退到 {res.get('fallback') or 'default'}。"
+            if res.get("purged"):
+                extra += "已清理该角色数据。"
+            return f"已删除角色 {res['role_id']}。{extra}"
+        if sub in ("change-id", "changeid", "change_id", "id", "改id", "改名id"):
+            if len(args) < 2:
+                return "用法：/companion role change-id <原角色ID> <新角色ID>（会迁移该角色的全部数据与绑定）"
+            res = panel.role_change_id(args[0], args[1])
+            if not res.get("ok"):
+                return f"修改 ID 失败：{res.get('error')}"
+            mig = res.get("migrated") or {}
+            tables = mig.get("tables") or {}
+            moved = sum(int(v or 0) for v in tables.values())
+            extra = f"已迁移 {moved} 行数据"
+            if res.get("builtin"):
+                extra += "；内置默认角色 ID 已切换"
+            if res.get("bindings"):
+                extra += f"；绑定已更新"
+            return f"已把角色 ID {res.get('old_id')} 改为 {res.get('role_id')}。{extra}。"
+        return "用法：/companion role [list|create <ID> [名] [--default]|rename <ID> <名>|change-id <旧ID> <新ID>|default <ID>|bind <QQ> <ID>|unbind <QQ>|delete <ID> [--force]]"
 
     # ------------------------------------------------------------------ schedule
     async def cmd_schedule(self, event: Any, rest: list[str]) -> str:

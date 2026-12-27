@@ -1,7 +1,29 @@
 # Changelog
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的预发布节奏：
-M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`，合并补全与配置诚实化 = `1.0.0-beta.11`，默认值调优与高德天气 = `1.0.0-beta.12`，角色管理与概览修复 = `1.0.0-beta.13`，按角色人设与配置分域 = `1.0.0-beta.14`，面板弹窗修复 = `1.0.0-beta.15`。
+M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`，合并补全与配置诚实化 = `1.0.0-beta.11`，默认值调优与高德天气 = `1.0.0-beta.12`，角色管理与概览修复 = `1.0.0-beta.13`，按角色人设与配置分域 = `1.0.0-beta.14`，面板弹窗修复 = `1.0.0-beta.15`，角色改 ID 与指令组权限 = `1.0.0-beta.16`。
+
+## 1.0.0-beta.16 — 角色改 ID / 删除回退 / 概览关系可点改 / 指令组仅管理员（2026-12-27）
+
+> 目标（m10353）：角色改名只改显示名、不能改 ID，需支持改角色 ID（改 ID 后默认角色指到新 ID）；设为默认后的角色删不掉，删除应自动回退到内置角色；Web 概览关系栏点击即可改数值；`/companion` 指令组默认仅管理员触发并写入 README；README 顶部声明代码由 DeepSeek V4.1 Flash 1214 编写。
+
+### 新增
+
+- **角色改 ID**：`PanelService.role_change_id(old_id, new_id, name="")` + `POST /panel/roles/change-id`（面板角色行「改 ID」按钮）；命令 `/companion role change-id <旧ID> <新ID>`。`Database.migrate_role_id(old, new)` 在单事务内迁移 `roles` 表与所有带 `role_id` 的表（关系/事件/记忆/会话/心理/特质/目标/心情/群状态等），并改写含角色段的 meta 键（`cycle_start:旧`、`nickname:旧:uid` 等，按 `:`/`.` 边界匹配）；`role_bindings` 中的显式绑定与 `*` 一并迁到新 ID；内置角色改 ID 时写 `db.meta["builtin_role_id"]`（`Config.builtin_role_id()/set_builtin_role_id()`），重启/重载后 `role_for("")` 与 `main.role_id()` 仍指向新 ID。改回内置 ID 仅内置角色自身可行；普通角色不可改成 `default`/内置 ID，也不可改成已存在 ID。
+- **删除角色自动回退**：`role_delete(role_id, force=False)` 先自动解除所有指向该角色的绑定（含 `*`），再删除角色；未绑定用户回退到内置角色（`role_bindings["*"]` 不存在时即内置角色，若非内置则回退到内置角色）。有数据时默认拒绝并返回 `has_data`，面板二次确认后传 `force=1`，命令用 `role delete <ID> --force`（`Database.purge_role()` 清理该角色全部数据，含 FTS）。内置角色永远不可删除。
+- **概览关系栏点击改数值**：`GET /panel/overview` 关系项新增 `libido`（情欲）列；面板关系行每格为可点击的 `.rel-val`，点击弹出输入框 → `POST /panel/relation/update {role_id, user_id, field, value}` → `PanelService.relation_update()` 校验字段（10 个数值字段）/数值并 clamp 到合法范围、同步更新关系阶段、落库并刷新概览。
+- **`/companion` 默认仅管理员**：`@filter.command_group("companion", alias={"伴侣"})` 及全部 19 个叶子均加 `@filter.permission_type(filter.PermissionType.ADMIN)`。README 命令表上方注明「指令组及全部子命令默认仅管理员可用」；测试环境桩的 `_CmdGroupStub` 透传被装饰函数。
+
+### 变更
+
+- **README**：最顶部新增声明「本项目的开发代码均由 **DeepSeek V4.1 Flash 1214** 编写」；命令表 `role` 行补 `change-id` 与 `delete [--force]`；权限说明改为指令组仅管理员；面板接口 22→24（新增 `/panel/roles/change-id`、`/panel/relation/update`）；测试数 364→374；已知限制补角色改 ID/删除回退说明。
+- **版本**：`1.0.0-beta.16`。
+
+### 测试
+
+- 新增 `tests/test_v14_ext.py`（10 个测试）：角色改 ID 迁移数据/绑定/meta、改内置角色 ID 后回退与持久化、改 ID 校验、关系改数值与 clamp/非法值、内置角色改名后改关系、指令组与叶子管理员过滤（真实 AstrBot 下检查 `PermissionTypeFilter`）、`role change-id` 命令、help 含 `change-id`/`--force`、README 声明。
+- 更新 `tests/test_panel_bridge.py`：路由 22→24、删除角色自动解绑与回退、`force=True` 清理数据。
+- 全套 `374 passed`；`python3 scripts/check_config_keys.py` 通过（544 声明键、未接线 34 项均在白名单）。
 
 ## 1.0.0-beta.15 — 修复角色改名在面板沙箱内无反应（2026-12-27）
 

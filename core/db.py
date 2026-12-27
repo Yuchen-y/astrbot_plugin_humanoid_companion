@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
 import sqlite3
 import threading
@@ -754,6 +755,97 @@ class Database:
             "memories": _c("SELECT COUNT(*) AS c FROM memories WHERE role_id=?"),
             "memories_active": _c("SELECT COUNT(*) AS c FROM memories WHERE role_id=? AND status='active'"),
         }
+
+    # ------------------------------------------------------------------ 角色 ID 迁移 / 清除
+    def _role_scoped_tables(self) -> list[str]:
+        """返回所有带 role_id 列的表（跳过 SQLite 内部表与 FTS 表）。"""
+        try:
+            rows = self._query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
+        except Exception:
+            return []
+        out: list[str] = []
+        for row in rows:
+            name = str(row["name"])
+            if name.startswith("sqlite_") or "_fts" in name:
+                continue
+            try:
+                cols = {c["name"] for c in self._query(f"PRAGMA table_info({name})")}
+            except Exception:
+                continue
+            if "role_id" in cols:
+                out.append(name)
+        return out
+
+    @staticmethod
+    def _swap_role_in_meta_key(key: str, old: str, new: str) -> str:
+        """把 meta 键里作为独立段（`:` 或 `.` 分隔）出现的角色 ID 换成新值。"""
+        if not old or old == new:
+            return key
+        pattern = re.compile(r"(^|[:.])" + re.escape(old) + r"(?=$|[:.])")
+        return pattern.sub(lambda m: m.group(1) + new, key)
+
+    def migrate_role_id(self, old_id: str, new_id: str) -> dict[str, Any]:
+        """把旧角色 ID 下的全部角色数据（表 + meta 键）迁到新角色 ID。"""
+        old, new = str(old_id), str(new_id)
+        tables_moved: dict[str, int] = {}
+        meta_moved = 0
+        conn = self.connect()
+        with self._lock:
+            try:
+                for table in self._role_scoped_tables():
+                    cur = conn.execute(f"UPDATE {table} SET role_id=? WHERE role_id=?", (new, old))
+                    if cur.rowcount:
+                        tables_moved[table] = int(cur.rowcount)
+                rows = conn.execute("SELECT k, v FROM meta").fetchall()
+                for row in rows:
+                    key = str(row["k"])
+                    new_key = self._swap_role_in_meta_key(key, old, new)
+                    if new_key == key:
+                        continue
+                    conn.execute("DELETE FROM meta WHERE k=?", (new_key,))
+                    conn.execute("INSERT INTO meta(k, v) VALUES(?, ?)", (new_key, row["v"]))
+                    conn.execute("DELETE FROM meta WHERE k=?", (key,))
+                    meta_moved += 1
+                conn.commit()
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                raise
+        return {"tables": tables_moved, "meta": meta_moved}
+
+    def purge_role(self, role_id: str) -> dict[str, Any]:
+        """删除某角色下的全部数据（表行 + meta 键 + FTS 行），用于强制删除角色。"""
+        rid = str(role_id)
+        deleted: dict[str, int] = {}
+        conn = self.connect()
+        with self._lock:
+            try:
+                mem_ids = [int(r["id"]) for r in conn.execute("SELECT id FROM memories WHERE role_id=?", (rid,)).fetchall()]
+                if mem_ids:
+                    placeholders = ",".join("?" for _ in mem_ids)
+                    conn.execute(f"DELETE FROM memory_fts WHERE rowid IN ({placeholders})", tuple(mem_ids))
+                    conn.execute(f"DELETE FROM memories_fts WHERE rowid IN ({placeholders})", tuple(mem_ids))
+                for table in self._role_scoped_tables():
+                    cur = conn.execute(f"DELETE FROM {table} WHERE role_id=?", (rid,))
+                    if cur.rowcount:
+                        deleted[table] = int(cur.rowcount)
+                rows = conn.execute("SELECT k FROM meta").fetchall()
+                for row in rows:
+                    key = str(row["k"])
+                    if self._swap_role_in_meta_key(key, rid, "\x00") != key:
+                        conn.execute("DELETE FROM meta WHERE k=?", (key,))
+                        deleted["meta"] = deleted.get("meta", 0) + 1
+                conn.execute("DELETE FROM roles WHERE id=?", (rid,))
+                conn.commit()
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                raise
+        return deleted
 
     # ------------------------------------------------------------------ 用户
     def ensure_user(self, platform: str, user_id: str, nickname: str = "") -> None:
