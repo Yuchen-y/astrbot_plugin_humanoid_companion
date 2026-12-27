@@ -266,6 +266,9 @@ def test_panel_view_html_has_jump_and_role_controls():
     # 角色：设为默认 + 改名
     assert 'id="role-default"' in html and "设为默认" in html
     assert "/panel/roles/rename" in html and "/panel/roles/default" in html
+    # 插件视图是 sandbox iframe（无 allow-modals），不能依赖 window.prompt/confirm
+    assert 'id="modal"' in html and "function askText" in html and "function askConfirm" in html
+    assert "window.prompt(" not in html and "window.confirm(" not in html
     # 备份下载 / 导入 .db
     assert "/panel/backup/download" in html and "立即导入" in html
     assert ".db" in html

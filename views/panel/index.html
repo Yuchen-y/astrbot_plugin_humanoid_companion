@@ -301,6 +301,28 @@
   }
   @keyframes spin { to { transform: rotate(360deg); } }
 
+  /* ── 页内弹窗（插件视图在 sandbox iframe 中，window.prompt/alert/confirm 会被拦截） ── */
+  .modal-mask {
+    position: fixed; inset: 0; z-index: 80; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(0, 0, 0, .42); backdrop-filter: blur(2px);
+  }
+  .modal-mask.show { display: flex; }
+  .modal-box {
+    width: min(460px, 92vw); background: var(--panel); color: var(--fg);
+    border: 1px solid var(--line2); border-radius: 14px; box-shadow: var(--shadow);
+    padding: 16px 18px 14px;
+  }
+  .modal-title { font-weight: 700; font-size: 14.5px; margin-bottom: 10px; }
+  .modal-body { margin-bottom: 12px; }
+  .modal-body input {
+    width: 100%; box-sizing: border-box; font-size: 13.5px; padding: 8px 10px;
+    border-radius: 9px; border: 1px solid var(--line2); background: var(--panel2); color: var(--fg);
+  }
+  .modal-body input:focus { outline: none; border-color: var(--accent); }
+  .modal-msg { font-size: 13px; color: var(--muted); line-height: 1.55; white-space: pre-wrap; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
   .toast {
     position: fixed; right: 18px; bottom: 18px; z-index: 50;
     background: var(--panel); color: var(--fg);
@@ -474,6 +496,19 @@
   </section>
   <footer class="foot">数据仅保存在本机插件数据目录 · 拟人陪伴插件</footer>
 </main>
+<div class="modal-mask" id="modal" role="dialog" aria-modal="true">
+  <div class="modal-box">
+    <div class="modal-title" id="modal-title"></div>
+    <div class="modal-body">
+      <div class="modal-msg" id="modal-msg" style="display:none"></div>
+      <input type="text" id="modal-input" autocomplete="off" />
+    </div>
+    <div class="modal-actions">
+      <button class="ghost" id="modal-cancel">取消</button>
+      <button class="primary" id="modal-ok">确定</button>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 <script type="module">
 (async function () {
@@ -504,6 +539,68 @@
   }
   function esc(v) {
     return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  // 页内弹窗：插件视图 iframe 的 sandbox 没有 allow-modals，window.prompt/confirm 会被静默拦截，
+  // 所以所有需要输入的交互都走这里的自绘弹窗。
+  function askText(title, defaultValue, opts) {
+    opts = opts || {};
+    return new Promise((resolve) => {
+      const mask = $("modal"), input = $("modal-input"), msg = $("modal-msg");
+      $("modal-title").textContent = title;
+      msg.style.display = "none"; msg.textContent = "";
+      input.style.display = "";
+      input.value = defaultValue == null ? "" : String(defaultValue);
+      input.placeholder = opts.placeholder || "";
+      $("modal-cancel").style.display = "";
+      $("modal-ok").textContent = opts.okText || "确定";
+      mask.classList.add("show");
+      setTimeout(() => { try { input.focus(); input.select(); } catch (e) {} }, 30);
+      let done = false;
+      const finish = (val) => {
+        if (done) return; done = true;
+        mask.classList.remove("show");
+        document.removeEventListener("keydown", onKey, true);
+        resolve(val);
+      };
+      const onKey = (ev) => {
+        if (ev.key === "Escape") { ev.preventDefault(); finish(null); }
+        else if (ev.key === "Enter") { ev.preventDefault(); finish(input.value); }
+      };
+      document.addEventListener("keydown", onKey, true);
+      $("modal-ok").onclick = () => finish(input.value);
+      $("modal-cancel").onclick = () => finish(null);
+      mask.onclick = (ev) => { if (ev.target === mask) finish(null); };
+      input.onkeydown = (ev) => {
+        if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); finish(null); }
+        else if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); finish(input.value); }
+      };
+    });
+  }
+  function askConfirm(title, message, okText) {
+    return new Promise((resolve) => {
+      const mask = $("modal"), input = $("modal-input"), msg = $("modal-msg");
+      $("modal-title").textContent = title;
+      msg.style.display = ""; msg.textContent = message || "";
+      input.style.display = "none";
+      $("modal-cancel").style.display = "";
+      $("modal-ok").textContent = okText || "确定";
+      mask.classList.add("show");
+      let done = false;
+      const finish = (val) => {
+        if (done) return; done = true;
+        mask.classList.remove("show");
+        document.removeEventListener("keydown", onKey, true);
+        resolve(val);
+      };
+      const onKey = (ev) => {
+        if (ev.key === "Escape") { ev.preventDefault(); finish(false); }
+        else if (ev.key === "Enter") { ev.preventDefault(); finish(true); }
+      };
+      document.addEventListener("keydown", onKey, true);
+      $("modal-ok").onclick = () => finish(true);
+      $("modal-cancel").onclick = () => finish(false);
+      mask.onclick = (ev) => { if (ev.target === mask) finish(false); };
+    });
   }
   // bridge 的 endpoint 不带插件名（宿主自动拼到
   // /api/v1/plugins/extensions/<plugin>/<endpoint>），这里统一去掉前导 "/"。
@@ -768,7 +865,7 @@
     } catch (e) { toast("创建失败：" + esc((e && e.message) || e), true); }
   }
   async function renameRole(rid, curName) {
-    const next = window.prompt("为角色 " + rid + " 设置新的显示名称：", curName || rid);
+    const next = await askText("为角色 " + rid + " 设置新的显示名称：", curName || rid, { placeholder: "显示名称", okText: "保存" });
     if (next == null) return;
     const name = String(next).trim();
     if (!name) { toast("显示名称不能为空", true); return; }
@@ -807,6 +904,8 @@
     } catch (e) { toast("解绑失败：" + esc((e && e.message) || e), true); }
   }
   async function deleteRole(rid) {
+    const yes = await askConfirm("删除角色 " + rid + "？", "仅允许删除空角色（未绑定 QQ 且没有数据）。此操作不可撤销。", "删除");
+    if (!yes) return;
     try {
       const res = await apiPost("/panel/roles/delete", { role_id: rid });
       if (res && res.ok) { toast("已删除角色 " + rid, false, true); loadRoles(); }

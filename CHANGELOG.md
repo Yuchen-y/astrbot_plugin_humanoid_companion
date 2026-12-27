@@ -1,7 +1,17 @@
 # Changelog
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的预发布节奏：
-M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`，合并补全与配置诚实化 = `1.0.0-beta.11`，默认值调优与高德天气 = `1.0.0-beta.12`，角色管理与概览修复 = `1.0.0-beta.13`，按角色人设与配置分域 = `1.0.0-beta.14`。
+M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`，合并补全与配置诚实化 = `1.0.0-beta.11`，默认值调优与高德天气 = `1.0.0-beta.12`，角色管理与概览修复 = `1.0.0-beta.13`，按角色人设与配置分域 = `1.0.0-beta.14`，面板弹窗修复 = `1.0.0-beta.15`。
+
+## 1.0.0-beta.15 — 修复角色改名在面板沙箱内无反应（2026-12-27）
+
+> 问题（m10310）：面板「角色」页签点击「改名」没有任何反应。
+
+### 修复
+
+- **根因**：AstrBot 插件视图 iframe 的 `sandbox="allow-scripts allow-forms allow-downloads"` **没有 `allow-modals`**，`window.prompt()` 被静默拦截（直接返回 `null`），所以 `renameRole()` 在 `if (next == null) return;` 处直接退出，看起来就是「点了没反应」。
+- **修复**：面板新增页内弹窗（HTML `#modal` + CSS `.modal-mask/.modal-box` + JS `askText(title, default, opts)` / `askConfirm(title, message, okText)`，支持 Enter 确认 / Esc 取消 / 点击遮罩取消，不依赖任何原生对话框）。`renameRole` 改用 `askText`；`deleteRole` 改用 `askConfirm` 二次确认。页面内已无 `window.prompt(` / `window.confirm(` 调用。
+- **测试**：`tests/test_v13_ext.py::test_panel_view_html_has_jump_and_role_controls` 增加 `#modal`、`askText`/`askConfirm` 存在且无 `window.prompt(`/`window.confirm(` 的断言；全套 `364 passed`。
 
 ## 1.0.0-beta.14 — 按角色人设 + 配置分域 + 备份下载/导入 .db + 指令组（2026-12-27）
 

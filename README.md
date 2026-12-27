@@ -1,6 +1,6 @@
 # astrbot_plugin_humanoid_companion（拟人陪伴）
 
-AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.14（按角色人设 + 配置分域 + 备份下载/导入 .db + 指令组）**。
+AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.15（修复角色改名弹窗在面板沙箱 iframe 内无反应）**。
 
 > 配置建议先看 **[docs/DEFAULTS_REVIEW.md](docs/DEFAULTS_REVIEW.md)**（内置默认 / 推荐值 / 推荐理由 / 「你的填写」列）。
 
@@ -23,7 +23,8 @@ AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪
 | 合并 | `1.0.0-beta.11` | 合并 lili_state / humanoid_life / memory_companion / proactive_social 主要能力：角色域（人际规则/思考引导/衣装/认主纪念/昵称）、记忆域（归档恢复/审计/新工具/重排熔断/衰减）、主动域（observe/note 事件接入、dry_run、LLM 闸门、收尾提示、平台熔断、群读空气）、生活域（LLM 日程开关/经历注入）；配置 543 项，28 个未生效键标注预留 | ✅ 已完成 |
 | 调优 | `1.0.0-beta.12` | 默认值按审查结论调整（好感 35 / 情欲 10 / 穿搭默认关 / 经历上限 5 / 5 个人设文本默认用当前 live 配置 / 移除无效的 `last_interaction_mode`）；天气支持高德 Web服务（`weather_provider`）；新增 `schedule_custom_slots` 自定义日程；`/companion` 参数修复；`_is_admin` 回退 AstrBot 全局管理员；无记忆时注入诚实提示；配置 544 项 | ✅ 已完成 |
 | 角色 | `1.0.0-beta.13` | 新增「角色」面板页签与 `/companion role` 命令：创建/删除角色、绑定/解绑 QQ→角色（写入 `role_bindings`）；修复概览「记忆条数 / 事件 / 总结」恒显示 `-`；移除仓库与 schema 示例中的个人信息 | ✅ 已完成 |
-| 多角色 | `1.0.0-beta.14` | 人设文案（`bot_name`/`persona_*`/`reply_rules`）可按角色覆盖（`roles.persona_json`，未覆盖回退全局）；default 角色可改名、角色可设为默认；配置页分「通用配置项 / 角色配置项」；备份可在 Web 下载、导入支持 `.db` 备份、按钮改为「立即导入」；概览卡片跳转对应页签、主动/群聊/记忆类卡片跳转并高亮配置行；`/companion` 改为 AstrBot 指令组（19 个子指令，管理行为可见） | ✅ 当前 |
+| 多角色 | `1.0.0-beta.14` | 人设文案（`bot_name`/`persona_*`/`reply_rules`）可按角色覆盖（`roles.persona_json`，未覆盖回退全局）；default 角色可改名、角色可设为默认；配置页分「通用配置项 / 角色配置项」；备份可在 Web 下载、导入支持 `.db` 备份、按钮改为「立即导入」；概览卡片跳转对应页签、主动/群聊/记忆类卡片跳转并高亮配置行；`/companion` 改为 AstrBot 指令组（19 个子指令，管理行为可见） | ✅ 已完成 |
+| 修复 | `1.0.0-beta.15` | 面板「改名」「删除角色」改用页内弹窗（`askText`/`askConfirm`），不再使用被沙箱 iframe 拦截的 `window.prompt`/`confirm` | ✅ 当前 |
 
 M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/companion export|import|bridge`、`/companion memory export`、AstrBot 插件页「拟人陪伴面板」可用）；M1–M4 全部完成。`1.0.0-beta.5` 按 `docs/DEFAULTS_REVIEW.md` 的推荐值统一设置全部 518 项默认值（`SCHEMA_DEFAULTS_FILLED = True`）。
 
