@@ -78,7 +78,7 @@ result = plugin.bridge.get_state("aiocqhttp:FriendMessage:10001")
 | `/panel/config/update` | POST | `{values: {...}, scope?, role_id?}`：类型转换后写入并保存（角色视图写 `roles.persona_json` 覆盖，未知键进 `ignored`） |
 | `/panel/transfer` | GET | 数据目录、导出文件列表、备份状态 |
 | `/panel/backup` | POST | 立即备份（`db.backup`） |
-| `/panel/backup/download` | GET | 下载备份（`name`，仅 `backups/*.db`，返回 base64） |
+| `/panel/backup/download` | POST | 下载备份（`{name}`，仅 `backups/*.db`，返回 base64） |
 | `/panel/import` | POST | 导入：`bundle`/`data`/`name`（导出包）、`db_b64`/`file_b64`/`data_b64`（`.db` 备份）、`dry_run` |
 | `/panel/roles` | GET | 角色列表、绑定、默认角色、各角色数据量 |
 | `/panel/roles/create` | POST | 创建角色（`role_id`、`name`、`make_default`） |
