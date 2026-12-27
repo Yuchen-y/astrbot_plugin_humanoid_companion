@@ -332,6 +332,7 @@
   <button data-tab="overview" class="active"><span class="ico">◈</span>概览</button>
   <button data-tab="memories"><span class="ico">▤</span>记忆</button>
   <button data-tab="proactive"><span class="ico">✉</span>主动消息</button>
+  <button data-tab="roles"><span class="ico">◉</span>角色</button>
   <button data-tab="config"><span class="ico">⚙</span>配置</button>
   <button data-tab="transfer"><span class="ico">⇅</span>迁移与备份</button>
   <button data-tab="diagnostics"><span class="ico">✓</span>自检</button>
@@ -376,6 +377,32 @@
         <button class="ghost" id="pro-resume">全部恢复</button>
       </div>
       <div id="pro-body" class="muted"><span class="spinner"></span>加载中…</div>
+    </div>
+  </section>
+  <section id="tab-roles">
+    <div class="card">
+      <h2>角色</h2>
+      <div class="notice">角色 = 一套独立的数据桶：关系数值（好感/信任/亲密/…）、日程、身体与生理周期、记忆库、心理/特质/目标、事件、心情日志、群风格都按角色隔离。人设文案（persona_*、reply_rules）目前仍是全局一份，不能按角色切换。</div>
+      <div id="roles-body" class="muted"><span class="spinner"></span>加载中…</div>
+    </div>
+    <div class="card">
+      <h2>创建角色</h2>
+      <div class="row">
+        <input id="role-id" class="grow" placeholder="角色 ID（如 role_a / 小猫；1-32 字符，不含 = , : ; 引号空白）" />
+        <input id="role-name" style="width:180px" placeholder="显示名称（可选）" />
+        <button class="primary" id="role-create">创建角色</button>
+      </div>
+      <div class="faint">创建后可在下方把 QQ 绑定到该角色；未绑定的 QQ 继续使用 default 角色。</div>
+    </div>
+    <div class="card">
+      <h2>绑定 QQ → 角色</h2>
+      <div class="row">
+        <input id="bind-uid" class="grow" placeholder="QQ 号 / user_id（* 表示未绑定用户的兜底角色）" />
+        <select id="bind-role" style="width:200px"></select>
+        <button class="primary" id="bind-save">绑定</button>
+        <button class="ghost" id="bind-remove">解绑</button>
+      </div>
+      <div class="faint">绑定写入配置项 role_bindings（<code>qq=角色;...</code>）；注入与记忆按消息逐条解析，下一条消息即生效。</div>
     </div>
   </section>
   <section id="tab-config">
@@ -492,6 +519,7 @@
     if (name === "overview") loadOverview();
     else if (name === "memories") loadMemories();
     else if (name === "proactive") loadProactive();
+    else if (name === "roles") loadRoles();
     else if (name === "config") loadConfig();
     else if (name === "transfer") loadTransfer();
     else if (name === "diagnostics") loadDiagnostics();
@@ -517,7 +545,7 @@
         esc(r.user_id), esc(r.affinity), esc(r.trust), esc(r.intimacy), esc(r.mood), esc(r.energy), esc(r.social_energy), esc(r.relation_stage)
       ]);
       const mem = d.memory || {};
-      const store = mem.store || {};
+      const store = mem.store || mem;
       box.innerHTML =
         '<div class="grid">' +
         '<div class="kv"><div class="k">角色</div><div class="v small">' + esc(d.role_id) + "</div></div>" +
@@ -607,6 +635,82 @@
     } catch (e) {
       box.innerHTML = errBox(e);
     }
+  }
+
+  // ── 角色 ──
+  async function loadRoles() {
+    const box = $("roles-body");
+    box.innerHTML = loadingBox();
+    try {
+      const d = await apiGet("/panel/roles");
+      if (d.error) { box.innerHTML = '<div class="notice err">' + esc(d.error) + "</div>"; return; }
+      const roles = d.roles || [];
+      const rows = roles.map((r) => {
+        const c = r.counts || {};
+        const users = (r.users || []).length
+          ? r.users.map((u) => badge(u, u === "*" ? "warn" : "info")).join(" ")
+          : '<span class="faint">（未绑定）</span>';
+        const del = r.builtin ? '<span class="faint">—</span>'
+          : '<button class="ghost role-del" data-role-del="' + esc(r.id) + '">删除</button>';
+        return [
+          '<span class="mono">' + esc(r.id) + "</span>" + (r.builtin ? " " + badge("内置") : ""),
+          esc(r.name || r.id),
+          users,
+          esc(c.relations != null ? c.relations : "-") + " / " + esc(c.events != null ? c.events : "-") + " / " + esc(c.memories != null ? c.memories : "-"),
+          del,
+        ];
+      });
+      box.innerHTML = '<div class="row"><span class="badge info">当前面板角色：' + esc(d.current_role || "default") +
+        '</span><span class="badge">共 ' + esc(roles.length) + " 个角色</span></div>" +
+        table(["角色 ID", "名称", "绑定 QQ", "关系 / 事件 / 记忆", "操作"], rows);
+      const sel = $("bind-role");
+      sel.innerHTML = roles.map((r) => '<option value="' + esc(r.id) + '">' + esc(r.id + (r.name && r.name !== r.id ? "（" + r.name + "）" : "")) + "</option>").join("");
+    } catch (e) {
+      box.innerHTML = errBox(e);
+    }
+  }
+  async function createRole() {
+    const rid = $("role-id").value.trim();
+    const name = $("role-name").value.trim();
+    if (!rid) { toast("请填写角色 ID", true); return; }
+    try {
+      const res = await apiPost("/panel/roles/create", { role_id: rid, name: name });
+      if (res && res.ok) {
+        toast("已创建角色 " + rid, false, true);
+        $("role-id").value = ""; $("role-name").value = "";
+        loadRoles();
+      } else {
+        toast("创建失败：" + esc((res && res.error) || "未知错误"), true);
+      }
+    } catch (e) { toast("创建失败：" + esc((e && e.message) || e), true); }
+  }
+  async function bindRole() {
+    const uid = $("bind-uid").value.trim();
+    const rid = $("bind-role").value;
+    if (!uid) { toast("请填写 QQ 号 / user_id", true); return; }
+    try {
+      const res = await apiPost("/panel/roles/bind", { user_id: uid, role_id: rid });
+      if (res && res.ok) { toast("已绑定 " + uid + " → " + rid, false, true); loadRoles(); }
+      else { toast("绑定失败：" + esc((res && res.error) || "未知错误"), true); }
+    } catch (e) { toast("绑定失败：" + esc((e && e.message) || e), true); }
+  }
+  async function unbindRole() {
+    const uid = $("bind-uid").value.trim();
+    if (!uid) { toast("请填写要解绑的 QQ 号 / user_id", true); return; }
+    try {
+      const res = await apiPost("/panel/roles/unbind", { user_id: uid });
+      if (res && res.ok) {
+        toast(res.removed ? "已解绑 " + uid : "该 QQ 未绑定任何角色", false, true);
+        loadRoles();
+      } else { toast("解绑失败：" + esc((res && res.error) || "未知错误"), true); }
+    } catch (e) { toast("解绑失败：" + esc((e && e.message) || e), true); }
+  }
+  async function deleteRole(rid) {
+    try {
+      const res = await apiPost("/panel/roles/delete", { role_id: rid });
+      if (res && res.ok) { toast("已删除角色 " + rid, false, true); loadRoles(); }
+      else { toast("删除失败：" + esc((res && res.error) || "未知错误"), true); }
+    } catch (e) { toast("删除失败：" + esc((e && e.message) || e), true); }
   }
 
   // ── 配置 ──
@@ -868,6 +972,14 @@
   $("mem-query").addEventListener("keydown", (ev) => { if (ev.key === "Enter") loadMemories(); });
   $("pro-load").addEventListener("click", loadProactive);
   $("pro-umo").addEventListener("keydown", (ev) => { if (ev.key === "Enter") loadProactive(); });
+  $("role-create").addEventListener("click", createRole);
+  $("bind-save").addEventListener("click", bindRole);
+  $("bind-remove").addEventListener("click", unbindRole);
+  $("roles-body").addEventListener("click", (ev) => {
+    const b = ev.target.closest("button[data-role-del]");
+    if (!b) return;
+    deleteRole(b.dataset.roleDel);
+  });
   $("cfg-load").addEventListener("click", loadConfig);
   $("cfg-search").addEventListener("keydown", (ev) => { if (ev.key === "Enter") loadConfig(); });
   $("cfg-group").addEventListener("change", loadConfig);

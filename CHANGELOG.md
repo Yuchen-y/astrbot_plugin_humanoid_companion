@@ -1,7 +1,32 @@
 # Changelog
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的预发布节奏：
-M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`，合并补全与配置诚实化 = `1.0.0-beta.11`，默认值调优与高德天气 = `1.0.0-beta.12`。
+M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`，合并补全与配置诚实化 = `1.0.0-beta.11`，默认值调优与高德天气 = `1.0.0-beta.12`，角色管理与概览修复 = `1.0.0-beta.13`。
+
+## 1.0.0-beta.13 — 角色管理 + 概览统计修复 + 隐私清理（2026-12-27）
+
+> 目标（m09265）：清理仓库与 schema 示例中的个人信息；解释并补齐 `role_bindings`（多角色绑定）的创建/绑定入口；修复面板概览「记忆条数 / 事件 / 总结」恒为 `-`。
+
+### 新增
+
+- **角色管理**（面板「角色」页签 + API）：`PanelService.roles()` / `role_create()` / `role_bind()` / `role_unbind()` / `role_delete()`；新路由 `/panel/roles`（GET）、`/panel/roles/create|bind|unbind|delete`（POST），面板 API 13→18 条。页签内可查看每个角色绑定的 QQ 与数据量（关系/事件/记忆），创建角色、绑定/解绑 QQ、删除空角色（绑定中或有数据的角色拒绝删除）。
+- **角色命令**（与面板等价，管理员）：`/companion role [list|create <角色ID> [显示名]|bind <QQ> <角色ID>|unbind <QQ>|delete <角色ID>]`。
+- **数据库辅助**：`Database.delete_role(role_id)`、`Database.role_counts(role_id)`（按角色统计关系/事件/记忆数）。
+- **版本**：`1.0.0-beta.13`。
+
+### 变更
+
+- **隐私清理**：`role_bindings` 示例 QQ、`weather_location` 示例城市、测试中的城市/角色名注释改为通用示例（`10001=角色A`、`杭州` 等）；重新生成 `docs/DEFAULTS_REVIEW.md` 与 `docs/defaults_review.json`；`docs/defaults_review.json` 与仓库内已无个人 QQ/城市/角色名残留。
+- **文档**：README 版本行/路线表/命令表/面板接口数/测试数更新；已知限制补充「多角色只隔离数据，人设文案全局一份」。
+
+### 修复
+
+- **面板概览统计**：`views/panel/index.html` 的 `loadOverview()` 读取 `mem.store`，而后端 `memory.stats()` 将 `memories_active/events/summaries` 平铺在顶层（无 `store` 子对象），导致记忆条数与事件/总结恒显示 `-`；改为 `const store = mem.store || mem;`。
+- **测试**：新增角色 CRUD/绑定/删除保护、命令 `role` 流程、面板 HTML 角色页签与 store 回退断言。
+
+### 测试
+
+- 全套 `354 passed`（新增 `tests/test_panel_bridge.py::test_panel_roles_create_bind_and_delete`、`test_panel_role_delete_protects_data`、`test_panel_view_html_has_roles_tab_and_overview_stats_fallback`；`tests/test_integration.py::test_commands_basic` 增加 `role` 命令流程）。
 
 ## 1.0.0-beta.12 — 默认值调优 + 高德天气 + 自定义日程 + 管理权限回退（2026-12-27）
 

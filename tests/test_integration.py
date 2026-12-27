@@ -320,6 +320,26 @@ def test_commands_basic(tmp_path):
         assert "不支持" in await call("state set nope 1")
         assert "设置失败" in await call("state set mood abc")
 
+        # 角色管理命令（创建 → 绑定 → 解绑 → 删除）
+        out = await call("role list")
+        assert "【角色与绑定】" in out and "default" in out
+        out = await call("role create 小猫 小猫角色")
+        assert "已创建角色 小猫" in out
+        assert "创建失败" in await call("role create 小猫")
+        out = await call("role bind 10001 小猫")
+        assert "已绑定" in out
+        assert plugin.config.role_for("10001") == "小猫"
+        out = await call("role bind 10001 不存在")
+        assert "绑定失败" in out
+        out = await call("role list")
+        assert "10001" in out and "小猫" in out
+        out = await call("role unbind 10001")
+        assert "已解绑" in out
+        assert plugin.config.role_for("10001") == "default"
+        out = await call("role delete 小猫")
+        assert "已删除角色 小猫" in out
+        assert "没有权限" in await plugin.commands.handle(FakeEvent(text="", admin=False), "role list")
+
         out = await call("persona show")
         assert "【角色卡】" in out
         out = await call("persona edit persona_core 你是一只爱睡觉的猫。")

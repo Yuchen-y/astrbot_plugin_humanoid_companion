@@ -736,6 +736,25 @@ class Database:
     def list_roles(self) -> list[Role]:
         return [Role.from_row(r) for r in self._query("SELECT * FROM roles ORDER BY id")]
 
+    def delete_role(self, role_id: str) -> bool:
+        cur = self._exec("DELETE FROM roles WHERE id=?", (str(role_id),))
+        return bool(cur.rowcount)
+
+    def role_counts(self, role_id: str) -> dict[str, int]:
+        """单个角色下的数据量（关系 / 事件 / 记忆），用于面板角色管理。"""
+        rid = str(role_id)
+
+        def _c(sql: str) -> int:
+            row = self._one(sql, (rid,))
+            return int(row["c"]) if row else 0
+
+        return {
+            "relations": _c("SELECT COUNT(*) AS c FROM relations WHERE role_id=?"),
+            "events": _c("SELECT COUNT(*) AS c FROM events WHERE role_id=?"),
+            "memories": _c("SELECT COUNT(*) AS c FROM memories WHERE role_id=?"),
+            "memories_active": _c("SELECT COUNT(*) AS c FROM memories WHERE role_id=? AND status='active'"),
+        }
+
     # ------------------------------------------------------------------ 用户
     def ensure_user(self, platform: str, user_id: str, nickname: str = "") -> None:
         uid = f"{platform}:{user_id}"

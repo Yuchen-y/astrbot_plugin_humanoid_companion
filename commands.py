@@ -48,6 +48,11 @@ HELP_TEXT = """【伴侣插件命令】
 /companion memory export [--redact|--full]  导出记忆包（管理员；默认脱敏）
 /companion memory kg [list|add <主语> <关系> <宾语>|clear]  知识图谱（默认关；管理员）
 /companion proactive [status|on|off|trigger|preview|budget|explain]  主动消息（管理员）
+/companion role [list]         查看角色与 QQ 绑定（管理员）
+/companion role create <角色ID> [显示名]  创建角色（管理员）
+/companion role bind <QQ> <角色ID>  把 QQ 绑定到角色（管理员）
+/companion role unbind <QQ>    解绑 QQ 的角色（管理员）
+/companion role delete <角色ID>  删除空角色（管理员）
 /companion group [status|on|off|list]  群聊主动状态（管理员）
 /companion history import [--dry-run]  导入宿主历史会话（同 memory import-history）
 /companion debug on|off        开关调试日志（管理员）
@@ -190,6 +195,8 @@ class CompanionCommands:
                 return await self.cmd_proactive(event, rest)
             if cmd in ("group", "群聊"):
                 return self.cmd_group(event, rest)
+            if cmd in ("role", "角色"):
+                return self.cmd_role(event, rest)
             if cmd == "history":
                 return await self.cmd_history(event, rest)
             if cmd == "debug":
@@ -308,6 +315,52 @@ class CompanionCommands:
             v = summary.get(k, getattr(rel, k, ""))
             lines.append(f"{label}（{k}）：{v}")
         return "\n".join(lines)
+
+    # ------------------------------------------------------------------ role
+    def cmd_role(self, event: Any, rest: list[str]) -> str:
+        if not self._is_admin(event):
+            return "没有权限：role 需要管理员。"
+        panel = getattr(self.plugin, "panel", None)
+        if panel is None:
+            return "面板服务未初始化。"
+        sub = (rest[0].lower() if rest else "list")
+        args = rest[1:]
+        if sub in ("list", "列表", "ls"):
+            data = panel.roles()
+            lines = ["【角色与绑定】"]
+            for r in data.get("roles", []):
+                users = "、".join(r.get("users") or []) or "（未绑定）"
+                c = r.get("counts") or {}
+                lines.append(
+                    f"· {r['id']}（{r.get('name') or r['id']}）"
+                    + ("［内置］" if r.get("builtin") else "")
+                    + f" 绑定：{users}；关系 {c.get('relations', 0)} / 事件 {c.get('events', 0)} / 记忆 {c.get('memories', 0)}"
+                )
+            lines.append("提示：/companion role create <角色ID> [显示名] 创建；/companion role bind <QQ> <角色ID> 绑定。")
+            return "\n".join(lines)
+        if sub in ("create", "new", "创建"):
+            if not args:
+                return "用法：/companion role create <角色ID> [显示名]"
+            res = panel.role_create(args[0], " ".join(args[1:]).strip())
+            return f"已创建角色 {res['role_id']}。" if res.get("ok") else f"创建失败：{res.get('error')}"
+        if sub in ("bind", "绑定"):
+            if len(args) < 2:
+                return "用法：/companion role bind <QQ> <角色ID>"
+            res = panel.role_bind(args[0], args[1])
+            return f"已绑定 {res['user_id']} → {res['role_id']}。" if res.get("ok") else f"绑定失败：{res.get('error')}"
+        if sub in ("unbind", "解绑"):
+            if not args:
+                return "用法：/companion role unbind <QQ>"
+            res = panel.role_unbind(args[0])
+            if not res.get("ok"):
+                return f"解绑失败：{res.get('error')}"
+            return f"已解绑 {args[0]}。" if res.get("removed") else f"{args[0]} 未绑定任何角色。"
+        if sub in ("delete", "del", "删除"):
+            if not args:
+                return "用法：/companion role delete <角色ID>"
+            res = panel.role_delete(args[0])
+            return f"已删除角色 {res['role_id']}。" if res.get("ok") else f"删除失败：{res.get('error')}"
+        return "用法：/companion role [list|create <ID> [名]|bind <QQ> <ID>|unbind <QQ>|delete <ID>]"
 
     # ------------------------------------------------------------------ schedule
     async def cmd_schedule(self, event: Any, rest: list[str]) -> str:

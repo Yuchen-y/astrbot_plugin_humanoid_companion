@@ -246,10 +246,12 @@ def test_panel_register_routes(tmp_path, clock):
     plugin.clock = clock
     ctx = FakeContext()
     routes = plugin.panel.register(ctx)
-    assert len(routes) == 13
+    assert len(routes) == 18
     assert all(r.startswith("/astrbot_plugin_humanoid_companion/panel/") for r in routes)
     assert "/astrbot_plugin_humanoid_companion/panel/memory/restore" in routes
     assert "/astrbot_plugin_humanoid_companion/panel/memory/audit" in routes
+    for extra in ("roles", "roles/create", "roles/bind", "roles/unbind", "roles/delete"):
+        assert f"/astrbot_plugin_humanoid_companion/panel/{extra}" in routes
     assert ("/astrbot_plugin_humanoid_companion/panel/overview", ["GET"]) in [
         (r[0], r[2]) for r in ctx.registered
     ]
@@ -513,6 +515,78 @@ def test_initialize_registers_panel_api(tmp_path, clock):
         finally:
             loop2.close()
         plugin.external.stop()
+
+
+def test_panel_roles_create_bind_and_delete(tmp_path, clock):
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    panel = plugin.panel
+    res = panel.roles()
+    assert res["ok"] is True
+    assert [r["id"] for r in res["roles"]] == ["default"]
+    assert res["bindings"] == {}
+    assert res["roles"][0]["builtin"] is True
+
+    # 创建角色：校验 + 成功 + 重复
+    assert panel.role_create("bad=id")["ok"] is False
+    assert panel.role_create("default")["ok"] is False
+    created = panel.role_create("小猫", "小猫角色")
+    assert created["ok"] is True and created["role_id"] == "小猫"
+    assert panel.role_create("小猫")["ok"] is False
+    res = panel.roles()
+    assert [r["id"] for r in res["roles"]] == ["default", "小猫"]
+    cat = [r for r in res["roles"] if r["id"] == "小猫"][0]
+    assert cat["name"] == "小猫角色" and cat["users"] == []
+
+    # 绑定：不存在的角色拒绝；成功写入 role_bindings 并可被 role_for 解析
+    assert panel.role_bind(UID, "不存在的角色")["ok"] is False
+    bound = panel.role_bind(UID, "小猫")
+    assert bound["ok"] is True and bound["bindings"] == {UID: "小猫"}
+    assert plugin.config.role_for(UID) == "小猫"
+    assert plugin.config.role_for("99999") == "default"
+    res = panel.roles()
+    cat = [r for r in res["roles"] if r["id"] == "小猫"][0]
+    assert cat["users"] == [UID]
+    # 绑定到 default 相当于改回公共角色
+    assert panel.role_bind(UID, "default")["ok"] is True
+    assert plugin.config.role_for(UID) == "default"
+    # 未绑定用户兜底 *
+    assert panel.role_bind("*", "小猫")["ok"] is True
+    assert plugin.config.role_for("99999") == "小猫"
+
+    # 删除保护：仍绑定 → 拒绝；解绑后空角色 → 允许
+    assert panel.role_delete("小猫")["ok"] is False
+    assert panel.role_unbind("*")["ok"] is True
+    assert panel.role_unbind("nobody")["ok"] is True and panel.role_unbind("nobody")["removed"] is False
+    assert panel.role_delete("default")["ok"] is False
+    deleted = panel.role_delete("小猫")
+    assert deleted["ok"] is True
+    assert [r["id"] for r in panel.roles()["roles"]] == ["default"]
+
+
+def test_panel_role_delete_protects_data(tmp_path, clock):
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    panel = plugin.panel
+    assert panel.role_create("小猫")["ok"] is True
+    plugin.db.save_relation(
+        __import__("astrbot_plugin_humanoid_companion.core.models", fromlist=["Relation"]).Relation(
+            role_id="小猫", user_id=UID
+        )
+    )
+    res = panel.role_delete("小猫")
+    assert res["ok"] is False and "仍有数据" in res["error"]
+
+
+def test_panel_view_html_has_roles_tab_and_overview_stats_fallback():
+    html = _panel_html()
+    assert 'data-tab="roles"' in html and 'id="tab-roles"' in html
+    assert 'id="role-create"' in html and 'id="bind-save"' in html and 'id="bind-remove"' in html
+    for path in ("/panel/roles", "/panel/roles/create", "/panel/roles/bind", "/panel/roles/unbind", "/panel/roles/delete"):
+        assert path in html
+    # 概览的 store 统计：后端 memory.stats() 平铺返回，HTML 必须兼容无 store 子对象
+    assert "const store = mem.store || mem;" in html
+    assert "mem.store || {}" not in html
 
 
 def test_panel_view_html_waits_for_bridge_and_normalizes_endpoints():
