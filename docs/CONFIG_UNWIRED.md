@@ -2,7 +2,7 @@
 
 由 `scripts/check_config_keys.py` 维护（白名单 `docs/unwired_keys.json`）。
 这些键保留在 `_conf_schema.json` 里是为了兼容上游参考插件（lili_state / humanoid_life /
-memory_companion / proactive_social）的配置，**当前版本（1.0.0-beta.11）不会生效**；
+memory_companion / proactive_social）的配置，**当前版本（1.0.0-beta.12）不会生效**；
 如果某个键后面被接线，请从白名单移除并在 `_conf_schema.json` 的 description 中去掉「预留/未生效」标记。
 
 | 键 | 说明 |
@@ -28,3 +28,9 @@ memory_companion / proactive_social）的配置，**当前版本（1.0.0-beta.11
 | `schedule_interrupt_cooldown_minutes` / `schedule_interrupt_on_call` / `schedule_interrupt_quiet_minutes` / `schedule_interrupt_ttl_minutes` | 日程被打断机制（预留） |
 | `sibling_max_turns` / `sibling_window_seconds` | 多 bot 兄弟对话（预留） |
 | `social_energy_recovery_interval_seconds` | 社交能量恢复检查间隔（未生效：当前按每分钟连续恢复） |
+| `scope_mode` | 作用域模式（预留：当前按全部会话生效） |
+| `mood_log_max_entries` | 情绪日志保留上限（预留：当前未做上限清理） |
+| `intimacy_libido_rise` | 亲密候选情欲增量（预留：当前未读取） |
+| `probe_after_minutes` | 主动追问间隔（预留） |
+| `skip_cooldown_minutes` | 跳过冷却间隔（预留） |
+| `topic_memory_count` | 群聊话题记忆条数（预留） |

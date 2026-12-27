@@ -78,7 +78,7 @@ QUICK_REASONS: list[tuple[str, str]] = [
 # §0 最小必填清单：键 / 推荐或示例 / 说明
 MIN_FILL: list[tuple[str, str, str]] = [
     ("bot_name", "你的角色名，如 `小伴`", "留空会退化成通用默认角色。"),
-    ("admin_ids", "你的 QQ 号，如 `[10001]`", "管理命令权限；不填时私聊 / 群管视为管理员。"),
+    ("admin_ids", "你的 QQ 号，如 `[10001]`", "管理命令权限；不填时回退 AstrBot 全局管理员（admins_id）判断。"),
     ("seed_users", "你的 QQ 号，如 `[10001]`", "私聊主动消息初始目标；不填则在首次私聊时自动登记。"),
     ("city", "如 `上海`", "天气与生活状态；留空则不查天气。"),
     ("timezone", "`Asia/Shanghai`", "已默认，一般不用改。"),
@@ -89,7 +89,7 @@ MIN_FILL: list[tuple[str, str, str]] = [
 # §2 需要你亲自填写 / 确认的项：分组标题 -> [(key, 推荐/示例)]
 MUST_FILL_GROUPS: list[tuple[str, list[tuple[str, str]]]] = [
     (
-        "身份与角色（必填，否则用通用默认角色）",
+        "身份与角色（必填，否则仅有AstrBot的人设卡）",
         [
             ("bot_name", "你的角色名，如 `小伴`"),
             ("persona_core", "核心人设（2–4 句）：身份、性格、与你的关系"),
@@ -110,15 +110,16 @@ MUST_FILL_GROUPS: list[tuple[str, list[tuple[str, str]]]] = [
         "管理员与角色绑定（强烈建议填写）",
         [
             ("admin_ids", "你的 QQ 号，如 `[10001]`"),
-            ("role_bindings", "多角色绑定，如 `10001=role_a;*=default`"),
+            ("role_bindings", "多角色绑定：把 QQ 号绑定到独立角色（各自独立的好感/信任/日程/记忆），如 `10001=角色A`；留空 = 所有人共用 default 角色"),
         ],
     ),
     (
         "环境与模型（按需填写；留空 = 自动 / 默认）",
         [
             ("city", "如 `上海`"),
-            ("weather_location", "留空 = 沿用 city"),
-            ("weather_api_key", "和风天气等 Key；留空 = 不查天气"),
+            ("weather_location", "填城市名，如 `杭州`；留空 = 沿用 city"),
+            ("weather_api_key", "高德 Web服务 Key（或 OpenWeatherMap Key）；留空 = 走 wttr.in（国内不准）"),
+            ("weather_provider", "auto / amap / owm / wttr；auto = 有 Key 用高德，否则 wttr.in"),
             ("weather_proxy", "天气请求代理，如 `http://127.0.0.1:7890`"),
             ("llm_provider_id", "后台任务模型 ID；留空 = 用当前对话模型"),
             ("llm_fallback_provider_id", "备用模型 ID"),
@@ -144,7 +145,7 @@ MUST_FILL_GROUPS: list[tuple[str, list[tuple[str, str]]]] = [
     (
         "内容与人设扩展（可选）",
         [
-            ("friend_list", "朋友列表，如 `[\"阿明\"]`"),
+            ("friend_list", "朋友列表，如 `[\"QQ号\"]`"),
             ("neighbor_classmate_list", "邻居 / 同学列表"),
             ("enemy_list", "敌人列表"),
             ("nemesis_list", "宿敌列表"),
@@ -227,7 +228,9 @@ def main() -> int:
         f"G{sum(1 for g in GROUPS.values() if g.startswith('G.'))}）。"
     )
     add("")
-    add("**状态**：自 `1.0.0-beta.5` 起，已按本文档的推荐值统一写入全部 518 项正式默认值（`_conf_schema.json` 的 `default` 已填、`core/defaults.py` 末尾 `_USER_DEFAULTS` 同步 `INTERNAL_DEFAULTS`、`SCHEMA_DEFAULTS_FILLED = True`）。")
+    add("> 提示：AstrBot 的人设卡默认即可——本插件的角色设定是自带的，不依赖 AstrBot 人设卡（`系统提示词` 为空也能跑）。")
+    add("")
+    add(f"**状态**：自 `1.0.0-beta.5` 起，已按本文档的推荐值统一写入全部 {len(TYPES)} 项正式默认值（`_conf_schema.json` 的 `default` 已填、`core/defaults.py` 末尾 `_USER_DEFAULTS` 同步 `INTERNAL_DEFAULTS`、`SCHEMA_DEFAULTS_FILLED = True`）。")
     add("")
     add("本文档用于**复核与后续调整**：")
     add("")
@@ -242,7 +245,7 @@ def main() -> int:
     add("- 留空 = 采用「推荐值」（推荐值默认等于当前内置默认，个别调整见 §1）。")
     add("- 布尔写 `true` / `false`；数字写数字；列表写 JSON 数组（如 `[10001, 10002]`）；字符串直接写。")
     add("- 文本类（`text`）可写多行，写入时用 `\\n` 表示换行。")
-    add("- `apply_defaults.py` 会先校验键名与类型，再**统一设置**全部 518 键（你填的用填写值，其余沿用推荐值）：写 `_conf_schema.json` 默认值、在 `core/defaults.py` 写入 `_USER_DEFAULTS` 并把 `SCHEMA_DEFAULTS_FILLED` 置为 `True`；`--dry-run` 可先看差异。")
+    add("- `apply_defaults.py` 会先校验键名与类型，再**统一设置**全部 544 键（你填的用填写值，其余沿用推荐值）：写 `_conf_schema.json` 默认值、在 `core/defaults.py` 写入 `_USER_DEFAULTS` 并把 `SCHEMA_DEFAULTS_FILLED` 置为 `True`；`--dry-run` 可先看差异。")
     add("")
     add("## 0. 最小必填清单（建议先填这几项）")
     add("")

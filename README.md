@@ -1,6 +1,8 @@
 # astrbot_plugin_humanoid_companion（拟人陪伴）
 
-AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.11（M1–M4 + 合并补全：角色/记忆/主动/生活四域能力 + 配置诚实化）**。
+AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.12（默认值调优 + 高德天气 + 自定义日程 + 管理权限回退）**。
+
+> 配置建议先看 **[docs/DEFAULTS_REVIEW.md](docs/DEFAULTS_REVIEW.md)**（内置默认 / 推荐值 / 推荐理由 / 「你的填写」列）。
 
 > 设计文档：[docs/DESIGN.md](docs/DESIGN.md)；记忆方案：[docs/M2_MEMORY.md](docs/M2_MEMORY.md)；主动消息：[docs/M3_PROACTIVE.md](docs/M3_PROACTIVE.md)；面板与桥接：[docs/M4_PANEL_BRIDGE.md](docs/M4_PANEL_BRIDGE.md)；变更记录：[CHANGELOG.md](CHANGELOG.md)
 
@@ -18,7 +20,8 @@ AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪
 | 优化 | `1.0.0-beta.8` | 配置页键名后显示中文说明（可搜中文）；模型/供应商配置改为 AstrBot 已接入模型的下拉选择（未接入时回退输入） | ✅ 已完成 |
 | 优化 | `1.0.0-beta.9` | Web 面板整体美化；模型下拉默认项改为「未选择」（实际调用跟随 AstrBot 当前对话模型）；Embedding / Rerank 模型说明；未接入的模型类型也保留下拉框 | ✅ 已完成 |
 | 优化 | `1.0.0-beta.10` | 「迁移与备份」页签新增「立即备份」与「导入 JSON…」按钮（支持仅预演）；README 移除 lili_state 迁移章节（数据已迁移完成） | ✅ 已完成 |
-| 合并 | `1.0.0-beta.11` | 合并 lili_state / humanoid_life / memory_companion / proactive_social 主要能力：角色域（人际规则/思考引导/衣装/认主纪念/昵称）、记忆域（归档恢复/审计/新工具/重排熔断/衰减）、主动域（observe/note 事件接入、dry_run、LLM 闸门、收尾提示、平台熔断、群读空气）、生活域（LLM 日程开关/经历注入）；配置 543 项，28 个未生效键标注预留 | ✅ 当前 |
+| 合并 | `1.0.0-beta.11` | 合并 lili_state / humanoid_life / memory_companion / proactive_social 主要能力：角色域（人际规则/思考引导/衣装/认主纪念/昵称）、记忆域（归档恢复/审计/新工具/重排熔断/衰减）、主动域（observe/note 事件接入、dry_run、LLM 闸门、收尾提示、平台熔断、群读空气）、生活域（LLM 日程开关/经历注入）；配置 543 项，28 个未生效键标注预留 | ✅ 已完成 |
+| 调优 | `1.0.0-beta.12` | 默认值按审查结论调整（好感 35 / 情欲 10 / 穿搭默认关 / 经历上限 5 / 5 个人设文本默认用当前 live 配置 / 移除无效的 `last_interaction_mode`）；天气支持高德 Web服务（`weather_provider`）；新增 `schedule_custom_slots` 自定义日程；`/companion` 参数修复；`_is_admin` 回退 AstrBot 全局管理员；无记忆时注入诚实提示；配置 544 项 | ✅ 当前 |
 
 M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/companion export|import|bridge`、`/companion memory export`、AstrBot 插件页「拟人陪伴面板」可用）；M1–M4 全部完成。`1.0.0-beta.5` 按 `docs/DEFAULTS_REVIEW.md` 的推荐值统一设置全部 518 项默认值（`SCHEMA_DEFAULTS_FILLED = True`）。
 
@@ -46,13 +49,13 @@ M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/co
 
 ## 配置默认值策略
 
-**`1.0.0-beta.5` 起：`_conf_schema.json` 已按推荐值写入全部默认值（`1.0.0-beta.11` 合并后为 543 项）**（`SCHEMA_DEFAULTS_FILLED = True`，`core/defaults.py` 末尾 `_USER_DEFAULTS` 同步 `INTERNAL_DEFAULTS`），WebUI 里直接可见并修改，开箱即用。
+**`1.0.0-beta.5` 起：`_conf_schema.json` 已按推荐值写入全部默认值（`1.0.0-beta.12` 后为 544 项）**（`SCHEMA_DEFAULTS_FILLED = True`，`core/defaults.py` 末尾 `_USER_DEFAULTS` 同步 `INTERNAL_DEFAULTS`），WebUI 里直接可见并修改，开箱即用。
 
 - **填写/复核清单**：[docs/DEFAULTS_REVIEW.md](docs/DEFAULTS_REVIEW.md)（或 `docs/defaults_review.json`）列出配置项的内置默认、推荐值、推荐理由与「你的填写」列。
 - **改默认值**：编辑清单或 JSON，然后运行 `TZ=Asia/Shanghai python scripts/apply_defaults.py`（或 `--from-md docs/DEFAULTS_REVIEW.md`）即可统一重写 `_conf_schema.json` + `core/defaults.py`（`--dry-run` 可先预览）。清单由 `scripts/gen_defaults_review.py` 生成。
 - 历史阶段（M1–M4）：schema 默认值曾按约定留空、由 `INTERNAL_DEFAULTS` 兜底；布尔开关当时先在 schema 填 `true` 以便在 WebUI 关闭。现在两者已一致。
 
-完整 543 个配置项见 `_conf_schema.json`，分组为：A 基础与模型（21）、B 角色与人设（65）、C 生活与状态（97）、D 记忆与知识（189）、E 主动消息与群聊（137）、F 注入与编排（20）、G 桥接/面板/日志（14）（实际分组以 `core/defaults.py` 的 `GROUPS` 为准）。其中 28 个「声明但无运行时代码读取」的键已在 schema 描述里标注「（预留）/（未生效）」，清单见 [docs/CONFIG_UNWIRED.md](docs/CONFIG_UNWIRED.md)；`python scripts/check_config_keys.py` 可校验声明/默认值/接线三方一致。
+完整 544 个配置项见 `_conf_schema.json`，分组为：A 基础与模型（21）、B 角色与人设（65）、C 生活与状态（98）、D 记忆与知识（189）、E 主动消息与群聊（137）、F 注入与编排（20）、G 桥接/面板/日志（14）（实际分组以 `core/defaults.py` 的 `GROUPS` 为准）。其中 34 个「声明但无运行时代码读取」的键已在 schema 描述里标注「（预留）/（未生效）」，清单见 [docs/CONFIG_UNWIRED.md](docs/CONFIG_UNWIRED.md)；`python scripts/check_config_keys.py` 可校验声明/默认值/接线三方一致。
 
 常用项：
 
@@ -225,7 +228,7 @@ M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/co
 TZ=Asia/Shanghai python -m pytest tests/ -q
 ```
 
-当前：`339 passed`（`tests/test_core.py`、`tests/test_roleplay.py`、`tests/test_memory.py`、`tests/test_proactive.py`、`tests/test_panel_bridge.py`、`tests/test_integration.py`、`tests/test_lili_ext.py`、`tests/test_life_ext.py`、`tests/test_memory_ext.py`、`tests/test_config_keys.py`）。测试覆盖配置默认/校验/键一致性、时钟、数据库、去重与文本工具；角色卡/关系/情绪/身体/日程/心理层/主人/群聊风格/输入状态/更新器/衣装/人际规则/思考引导；记忆受众/可见性/披露/守卫/分类/存储/写入/总结/检索/注入/核心/人物卡/维护/历史导入/服务/知识图谱/归档恢复/审计/新工具；主动消息冲动/校验/分条/闸门/候选/群状态/投递/引擎/wake 钩子/事件接入/dry_run/LLM 闸门/熔断/命令；桥接 API/面板（13 接口，含备份/导入/恢复/审计）/外部 HTTP API/导出导入/命令集成/初始化注册；注入构造器、插件钩子、命令组、lili_state 迁移、记忆钩子与命令。
+当前：`351 passed`（`tests/test_core.py`、`tests/test_roleplay.py`、`tests/test_memory.py`、`tests/test_proactive.py`、`tests/test_panel_bridge.py`、`tests/test_integration.py`、`tests/test_lili_ext.py`、`tests/test_life_ext.py`、`tests/test_memory_ext.py`、`tests/test_config_keys.py`、`tests/test_v12_ext.py`）。测试覆盖配置默认/校验/键一致性、时钟、数据库、去重与文本工具；角色卡/关系/情绪/身体/日程/心理层/主人/群聊风格/输入状态/更新器/衣装/人际规则/思考引导；记忆受众/可见性/披露/守卫/分类/存储/写入/总结/检索/注入/核心/人物卡/维护/历史导入/服务/知识图谱/归档恢复/审计/新工具；主动消息冲动/校验/分条/闸门/候选/群状态/投递/引擎/wake 钩子/事件接入/dry_run/LLM 闸门/熔断/命令；桥接 API/面板（13 接口，含备份/导入/恢复/审计）/外部 HTTP API/导出导入/命令集成/初始化注册；注入构造器、插件钩子、命令组、lili_state 迁移、记忆钩子与命令。
 
 ## 已知限制（M4）
 
@@ -238,8 +241,8 @@ TZ=Asia/Shanghai python -m pytest tests/ -q
 - embedding / rerank 依赖宿主 provider；未配置时自动退回关键词检索。
 - 记忆总结、画像更新、情绪 LLM 更新需要可用的 LLM provider；不可用时只走规则/模板路径。
 - 日程 LLM 生成（`schedule_llm_enabled=true`）与情绪 LLM 更新（`mood_use_llm_for_delta=true`）在无 provider 时自动退回规则。
-- 天气需要配置 `weather_api_key`，未配置时跳过天气。
-- 合并能力中，`docs/CONFIG_UNWIRED.md` 所列 28 个键为预留/未生效（如日程打断、多 bot 兄弟对话、核心整理定时任务等），仅做配置声明与说明，未实现运行时行为。
+- 天气支持高德 Web服务（填 `weather_api_key`，`weather_provider=auto/amap`）与 OpenWeatherMap（`weather_provider=owm`）；未配置 Key 时走 wttr.in（国内可能不准）。高德需使用「Web服务」类型 Key（不是 Web端 JS API Key）。
+- 合并能力中，`docs/CONFIG_UNWIRED.md` 所列 34 个键为预留/未生效（如日程打断、多 bot 兄弟对话、核心整理定时任务、作用域/群话题记忆等），仅做配置声明与说明，未实现运行时行为。
 - 主动消息 `llm_gate` 会额外调用一次 LLM 判定是否发送，费用与延迟随调用量增加；`dry_run` 不会写账本与状态。
 - `outfit` 衣装按场景/时段模板生成，未接入图片/换装资源。
 - 仅验证 `aiocqhttp`；其他平台未测试。

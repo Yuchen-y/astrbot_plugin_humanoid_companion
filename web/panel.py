@@ -21,7 +21,7 @@ PLUGIN_NAME = "astrbot_plugin_humanoid_companion"
 # 配置里这些片段视为敏感，读接口一律打码
 _SECRET_PARTS = ("token", "secret", "password", "api_key", "cookie")
 
-_VERSION = "1.0.0-beta.11"
+_VERSION = "1.0.0-beta.12"
 
 # 这些配置键的值是 AstrBot 的 provider id，面板里应渲染成下拉框而不是手动输入
 _PROVIDER_KEY_KINDS = {

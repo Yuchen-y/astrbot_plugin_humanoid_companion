@@ -1,7 +1,33 @@
 # Changelog
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的预发布节奏：
-M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`，合并补全与配置诚实化 = `1.0.0-beta.11`。
+M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`，合并补全与配置诚实化 = `1.0.0-beta.11`，默认值调优与高德天气 = `1.0.0-beta.12`。
+
+## 1.0.0-beta.12 — 默认值调优 + 高德天气 + 自定义日程 + 管理权限回退（2026-12-27）
+
+> 目标（m08852）：按配置项审查结论调整默认值、补齐高德天气与自定义日程、修 `/companion` 参数解析与管理员权限回退、清理 live 数据中非指定 QQ 的记录；`lewd_strong_keywords` / `lewd_weak_keywords` 保持当前 live 值不动（用户 m08995 指定）。
+
+### 新增
+
+- **高德天气**：`roleplay/weather.py` 新增 `weather_provider`（`auto/amap/owm/wttr`，默认 `auto`：有 Key 用高德、否则 wttr.in）；高德通道先用 `restapi.amap.com/v3/geocode/geo` 把城市名转 adcode（缓存 meta `weather_adcode:{city}`），再查 `restapi.amap.com/v3/weather/weatherInfo?extensions=base`；`auto`/`amap` 无 Key 时回退 wttr.in。
+- **自定义日程**：新增 `schedule_custom_slots`（如 `["08:00-12:00 上课 | 教学楼", "12:00-13:00 吃饭"]`）；`schedule._generate` 优先用自定义日程，空/全非法时回退 LLM 日程或内置模板；空档自动补齐、时间连续覆盖 00:00-24:00。
+- **无记忆诚实提示**：`main.py` 记忆注入为空且 `inject_empty_recall_notice` 或 `no_recall_hint_enabled` 开启时，追加 memory 块「（这轮没想起什么相关的记忆；如果对方提起以前的事而你没印象，就老实说记不清了，别硬编。）」。
+- **与审查确认的配置文案**：`admin_ids`、`role_bindings`、`weather_location`、`weather_api_key`、`cycle_description_style`、`friend_list` 的 hint/description 改为准确说明（含「AstrBot 人设卡默认即可、本插件角色设定自带」提示写入 `docs/DEFAULTS_REVIEW.md` 顶部）。
+
+### 变更
+
+- **默认值调整**（`core/defaults.py` + `_conf_schema.json` 同步，544 项）：`initial_affection` 65→35（新用户从「熟悉」起步，不再默认「暧昧」）；`initial_libido` 34→10（低于亲密候选阈值 35）；`outfit_enabled` true→false（不默认注入穿搭模板）；`experience_max_lines` 4000→5；`reply_rules` / `persona_emotion_rules` / `persona_time_rules` / `persona_interaction_styles` / `persona_memory_rules` 的默认值改为当前 live 配置文本；`lewd_strong_keywords` / `lewd_weak_keywords` 默认保持当前 live 配置不动。
+- **删除无效键**：移除 `last_interaction_mode`（代码从未读取，schema hint 与 ENUMS 也不一致），保留实际生效的 `last_interaction_threshold_minutes`。
+- **周期随机起点**：`roleplay/body.py` 首次写 `cycle_start:{role}` 时随机取 0..cycle_length-1 的偏移，避免所有角色一上来都是「经期第 1 天」（`CYCLE_PHASES` 仍为 经期5/卵泡期8/排卵期3/黄体期12，默认周期 28 天）。
+- **管理员权限回退**：`commands._is_admin` 在 `admin_ids` 为空时改为回退 `event.is_admin()`（AstrBot 全局管理员），不再默认放行私聊与非管理群。
+- **修复 `/companion` 参数解析**：`main.companion_command` 的 `args: GreedyStr` 去掉默认值 `""`（AstrBot 只有在参数无默认值时才按 GreedyStr 收集剩余文本，原写法会把 `state set affinity 40` 截成 `state`）。
+- **配置键一致性检查增强**：`scripts/check_config_keys.py` 不再把 `core/config.py` 的校验表（ENUMS/RANGES）当作「已接线」证据；`role_bindings` 作为配置层自消费键特殊放行；白名单更新为 34 项（`docs/unwired_keys.json`），新增 `docs/CONFIG_UNWIRED.md` 记录 6 个预留键。
+- **文档**：README 增加「配置建议先看 docs/DEFAULTS_REVIEW.md」提示、版本/计数/天气说明更新；`docs/DEFAULTS_REVIEW.md` 与 `docs/defaults_review.json` 重新生成（544 键）；`scripts/gen_defaults_review.py` 的计数/文案同步。
+
+### 测试
+
+- 全套 `351 passed`（含新增 `tests/test_v12_ext.py`：高德 provider 解析 / source_url / parse / adcode+缓存 / 自定义日程解析与回退 / 新默认值；`tests/test_integration.py` 新增：`admin_ids` 留空的 admin 回退、无记忆诚实提示、`companion_command` GreedyStr 签名）。
+- 同步更新受默认值变更影响的旧测试（好感 35/情欲 10、周期随机起点、outfit 显式开启、system_prompt 非空默认）。
 
 ## 1.0.0-beta.11 — 合并补全（角色/记忆/主动/生活）+ 配置诚实化（2026-12-26）
 

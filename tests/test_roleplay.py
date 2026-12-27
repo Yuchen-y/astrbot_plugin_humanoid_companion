@@ -41,6 +41,15 @@ class TestPersona:
         assert stage_for(100) == "恋人"
 
     def test_system_prompt_empty_when_all_blank(self, config):
+        # 默认 persona 字段（来自 live 配置）已非空；全部清空后才不注入任何角色设定
+        for key in (
+            "bot_name", "persona_core", "persona_personality", "persona_interests",
+            "persona_background", "persona_oral_habits", "persona_taboos",
+            "persona_style_extra", "persona_time_rules", "persona_emotion_rules",
+            "persona_interaction_styles", "persona_memory_rules", "reply_rules",
+        ):
+            _set(config, **{key: ""})
+        _set(config, thinking_mode="关闭")
         p = Persona(config)
         assert p.system_prompt() == ""
         assert p.stable_hash() == p.stable_hash()
@@ -75,9 +84,9 @@ class TestPersona:
     def test_initial_values(self, config):
         p = Persona(config)
         vals = p.initial_values()
-        assert vals["initial_affection"] == 65.0
+        assert vals["initial_affection"] == 35.0
         assert vals["initial_trust"] == 30.0
-        assert vals["initial_libido"] == 34.0
+        assert vals["initial_libido"] == 10.0
         assert vals["initial_energy"] == 80.0
         _set(config, initial_affection=10)
         assert p.initial_values()["initial_affection"] == 10.0
@@ -138,17 +147,17 @@ class TestState:
     def test_get_or_create_defaults(self, config, db, clock):
         sm = StateManager(config, db, clock)
         rel = sm.get_or_create("role1", "u1")
-        assert rel.affinity == 65.0
+        assert rel.affinity == 35.0
         assert rel.trust == 30.0
         assert rel.intimacy == 0.0
-        assert rel.libido == 34.0
+        assert rel.libido == 10.0
         assert rel.aggression == 28.0
         assert rel.mood == 0.0
         assert rel.energy == 80.0
         assert rel.social_energy == 100.0
         assert rel.lewdness == 20.0
         assert rel.depravity == 0.0
-        assert rel.relation_stage == "暧昧"
+        assert rel.relation_stage == "熟悉"
         again = sm.get_or_create("role1", "u1")
         assert again.updated_at == rel.updated_at
 
@@ -297,7 +306,7 @@ class TestState:
         sm = StateManager(config, db, clock)
         rel = sm.get_or_create("role1", "u1")
         text = sm.describe(rel)
-        assert "你和对方的关系：暧昧" in text
+        assert "你和对方的关系：熟悉" in text
         assert "信任感" in text
         assert "你现在的心情" in text
         assert "精力" in text
@@ -317,8 +326,8 @@ class TestState:
         sm = StateManager(config, db, clock)
         rel = sm.get_or_create("role1", "u1")
         s = sm.summary(rel)
-        assert s["stage"] == "暧昧"
-        assert s["affinity"] == 65.0
+        assert s["stage"] == "熟悉"
+        assert s["affinity"] == 35.0
         assert s["user_id"] == "u1"
 
 
@@ -421,6 +430,7 @@ class TestMood:
 class TestBody:
     def test_cycle_info(self, config, db, clock):
         b = BodyManager(config, db, clock)
+        db.set_meta("cycle_start:r", clock.date_str(clock.ts()))
         info = b.cycle_info("r")
         assert info["day"] == 1
         assert info["phase"] == "经期"
@@ -470,6 +480,7 @@ class TestBody:
         assert "腰背发酸" in b.sitting_text("r")
 
     def test_describe_and_energy_text(self, config, db, clock):
+        db.set_meta("cycle_start:r", clock.date_str(clock.ts()))
         b = BodyManager(config, db, clock, weather=WeatherManager(config, db, clock))
         rel = Relation(role_id="r", user_id="u", energy=80.0, social_energy=100.0, updated_at=clock.ts())
         text = b.describe("r", rel)
@@ -907,7 +918,7 @@ class TestUpdater:
         )
         rel = db.get_relation("r", "u1")
         assert rel is not None
-        assert rel.affinity > 65.0
+        assert rel.affinity > 35.0
         assert rel.mood > 0
         events = db.recent_events("r", "u1", limit=5)
         assert events and events[0]["kind"] == "turn"

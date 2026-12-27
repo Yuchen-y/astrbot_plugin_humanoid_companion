@@ -199,7 +199,7 @@ def test_plugin_hooks_end_to_end(tmp_path):
         rel = plugin.db.get_relation("default", UID)
         assert rel is not None
         # 初始好感 65 + 正向规则（谢谢你/好可爱 → 0.8；感谢 → 0.3）
-        assert rel.affinity == pytest.approx(66.1, abs=0.3)
+        assert rel.affinity == pytest.approx(36.1, abs=0.3)
         # 初始信任 30 + 正向规则（personal +0.25、感谢 +0.2 等合计 0.4）
         assert rel.trust == pytest.approx(30.4, abs=0.3)
         events = plugin.db.recent_events("default", UID, limit=5)
@@ -238,7 +238,7 @@ def test_plugin_group_observation(tmp_path):
         rel = plugin.db.get_relation("default", "123456")
         assert rel is not None
         # 群聊按规则减半：2 个正向词 → +0.8，群聊减半 → +0.4
-        assert 65.0 < rel.affinity < 66.0
+        assert 35.0 < rel.affinity < 36.0
 
     try:
         asyncio.run(scenario())
@@ -284,7 +284,7 @@ def test_commands_basic(tmp_path):
     plugin = HumanoidCompanionPlugin(
         context=None, config={"data_dir": str(tmp_path)}, data_dir=tmp_path
     )
-    event = FakeEvent(text="")
+    event = FakeEvent(text="", admin=True)
 
     async def call(args: str) -> str:
         return await plugin.commands.handle(event, args)
@@ -684,7 +684,7 @@ def test_plugin_memory_commands_and_tools(tmp_path):
     plugin = HumanoidCompanionPlugin(context=None, config=None, data_dir=tmp_path)
 
     async def scenario():
-        ev = FakeEvent(text="/companion memory stats")
+        ev = FakeEvent(text="/companion memory stats", admin=True)
         out = [x async for x in plugin.companion_command(ev, "memory stats")]
         assert "【记忆统计】" in out[0]
 
@@ -697,7 +697,7 @@ def test_plugin_memory_commands_and_tools(tmp_path):
         assert "年糕" in found
 
         # 列表
-        ev2 = FakeEvent(text="/companion memory list")
+        ev2 = FakeEvent(text="/companion memory list", admin=True)
         out2 = [x async for x in plugin.companion_command(ev2, "memory list")]
         assert "【最近记忆】" in out2[0]
 
@@ -710,3 +710,57 @@ def test_plugin_memory_commands_and_tools(tmp_path):
         asyncio.run(scenario())
     finally:
         asyncio.run(plugin.terminate())
+
+
+def test_commands_admin_fallback_without_admin_ids(tmp_path):
+    """admin_ids 留空时回退 AstrBot 的 event.is_admin()，不再默认放行私聊/群管。"""
+    plugin = HumanoidCompanionPlugin(context=None, config={"data_dir": str(tmp_path)}, data_dir=tmp_path)
+
+    async def scenario():
+        guest = FakeEvent(text="", admin=False)
+        admin = FakeEvent(text="", admin=True)
+        assert "没有权限" in await plugin.commands.handle(guest, "state set affinity 40")
+        out = await plugin.commands.handle(admin, "state set affinity 40")
+        assert "已设置" in out
+        rel = plugin.db.get_relation("default", UID)
+        assert rel is not None and rel.affinity == 40.0
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        asyncio.run(plugin.terminate())
+
+
+def test_memory_empty_recall_notice(tmp_path):
+    """无相关记忆时注入诚实提示；两个开关都关掉后不再提示。"""
+    plugin = HumanoidCompanionPlugin(context=None, config=None, data_dir=tmp_path)
+
+    async def scenario():
+        event = FakeEvent(text="你还记得我以前说过什么吗")
+        await plugin.observe_message(event)
+        req = FakeReq()
+        await plugin.on_llm_request(event, req)
+        joined = "\n".join(getattr(p, "text", "") for p in req.extra_user_content_parts)
+        assert "记不清了" in joined
+
+        plugin.config.set("inject_empty_recall_notice", False)
+        plugin.config.set("no_recall_hint_enabled", False)
+        event2 = FakeEvent(text="你还记得我以前说过什么吗")
+        await plugin.observe_message(event2)
+        req2 = FakeReq()
+        await plugin.on_llm_request(event2, req2)
+        joined2 = "\n".join(getattr(p, "text", "") for p in req2.extra_user_content_parts)
+        assert "记不清了" not in joined2
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        asyncio.run(plugin.terminate())
+
+
+def test_companion_command_signature_accepts_greedy_args():
+    """args 不能有默认值：AstrBot 只有参数无默认值时才按 GreedyStr 收集剩余文本。"""
+    import inspect
+
+    sig = inspect.signature(HumanoidCompanionPlugin.companion_command)
+    assert sig.parameters["args"].default is inspect.Parameter.empty

@@ -153,6 +153,23 @@ class WeatherManager:
     def api_key(self) -> str:
         return self.config.get_str("weather_api_key").strip()
 
+    def provider(self) -> str:
+        """天气数据源：auto / amap / owm / wttr。"""
+        prov = (self.config.get_str("weather_provider") or "auto").strip().lower()
+        if prov not in ("auto", "amap", "owm", "wttr"):
+            prov = "auto"
+        return prov
+
+    def _resolve_provider(self) -> str:
+        """auto：填了 Key 用高德（amap），否则 wttr；amap/owm 无 Key 时回退 wttr。"""
+        prov = self.provider()
+        has_key = bool(self.api_key())
+        if prov == "auto":
+            return "amap" if has_key else "wttr"
+        if prov in ("amap", "owm") and not has_key:
+            return "wttr"
+        return prov
+
     def cached(self, role_id: str) -> dict[str, Any]:
         raw = self.db.get_meta(f"weather:{role_id}")
         if isinstance(raw, dict):
@@ -206,10 +223,33 @@ class WeatherManager:
         return line
 
     # ------------------------------------------------------------------ 拉取
-    async def refresh(self, role_id: str, now: int | None = None) -> str:
-        """获取当前天气；配置了 weather_api_key 用 OpenWeatherMap，否则用 wttr.in。
+    def source_url(self, prov: str, loc: str, key: str) -> tuple[str, Any]:
+        """返回 (url, parser)。amap 需要两次请求，由 _refresh_amap 处理。"""
+        if prov == "owm":
+            url = (
+                "https://api.openweathermap.org/data/2.5/weather?q="
+                + urllib.parse.quote(loc)
+                + "&appid="
+                + urllib.parse.quote(key)
+                + "&units=metric&lang=zh_cn"
+            )
+            return url, self._parse_owm
+        if prov == "amap":
+            url = (
+                "https://restapi.amap.com/v3/weather/weatherInfo?city="
+                + urllib.parse.quote(loc)
+                + "&key="
+                + urllib.parse.quote(key)
+                + "&extensions=base"
+            )
+            return url, self._parse_amap
+        url = "https://wttr.in/" + urllib.parse.quote(loc) + "?format=j1&lang=zh"
+        return url, self._parse
 
-        失败保留旧缓存并返回空。
+    async def refresh(self, role_id: str, now: int | None = None) -> str:
+        """获取当前天气。数据源由 weather_provider 决定（auto：有 Key 用高德，否则 wttr.in）。
+
+        高德（amap）会先用 geocode 把城市名转成 adcode；失败保留旧缓存并返回旧文本。
         """
         if not self.should_refresh(role_id, now):
             return self.text(role_id)
@@ -220,39 +260,69 @@ class WeatherManager:
         timeout = 8.0
         proxy = self.config.get_str("weather_proxy").strip()
         key = self.api_key()
-        if key:
-            url = (
-                "https://api.openweathermap.org/data/2.5/weather?q="
-                + urllib.parse.quote(loc)
-                + "&appid="
-                + urllib.parse.quote(key)
-                + "&units=metric&lang=zh_cn"
-            )
-            parser = self._parse_owm
-        else:
-            url = "https://wttr.in/" + urllib.parse.quote(loc) + "?format=j1&lang=zh"
-            parser = self._parse
+        prov = self._resolve_provider()
         try:
             import aiohttp
-
-            kwargs: dict[str, Any] = {"timeout": aiohttp.ClientTimeout(total=timeout)}
-            if proxy:
-                kwargs["proxy"] = proxy
+        except ImportError:
+            logger.debug("aiohttp 不可用，跳过天气")
+            return self.text(role_id)
+        kwargs: dict[str, Any] = {"timeout": aiohttp.ClientTimeout(total=timeout)}
+        if proxy:
+            kwargs["proxy"] = proxy
+        try:
             async with aiohttp.ClientSession() as session:
-                async with session.get(url, **kwargs) as resp:
-                    if resp.status != 200:
-                        logger.debug("天气接口返回 %s", resp.status)
-                        return self.text(role_id)
-                    payload = await resp.json(content_type=None)
-            text = parser(payload)
+                if prov == "amap":
+                    text = await self._refresh_amap(session, loc, key, kwargs)
+                else:
+                    url, parser = self.source_url(prov, loc, key)
+                    payload = await self._fetch_json(session, url, kwargs)
+                    text = parser(payload) if payload is not None else ""
             if text:
                 self.db.set_meta(f"weather:{role_id}", {"text": text, "ts": ts, "location": loc})
                 return text
-        except ImportError:
-            logger.debug("aiohttp 不可用，跳过天气")
         except Exception as exc:
             logger.debug("天气获取失败: %s", exc)
         return self.text(role_id)
+
+    @staticmethod
+    async def _fetch_json(session: Any, url: str, kwargs: dict[str, Any]) -> Any:
+        async with session.get(url, **kwargs) as resp:
+            if resp.status != 200:
+                logger.debug("天气接口返回 %s", resp.status)
+                return None
+            return await resp.json(content_type=None)
+
+    async def _amap_adcode(self, session: Any, loc: str, key: str, kwargs: dict[str, Any]) -> str:
+        """高德 geocode：城市名 → adcode（缓存到 meta；失败返回 ""）。"""
+        cache_key = f"weather_adcode:{loc}"
+        cached = str(self.db.get_meta(cache_key, "") or "").strip()
+        if cached:
+            return cached
+        url = (
+            "https://restapi.amap.com/v3/geocode/geo?address="
+            + urllib.parse.quote(loc)
+            + "&key="
+            + urllib.parse.quote(key)
+        )
+        payload = await self._fetch_json(session, url, kwargs)
+        if not isinstance(payload, dict) or str(payload.get("status", "")) != "1":
+            return ""
+        geocodes = payload.get("geocodes") or []
+        if not geocodes or not isinstance(geocodes[0], dict):
+            return ""
+        adcode = str(geocodes[0].get("adcode", "") or "").strip()
+        if adcode:
+            self.db.set_meta(cache_key, adcode)
+        return adcode
+
+    async def _refresh_amap(self, session: Any, loc: str, key: str, kwargs: dict[str, Any]) -> str:
+        adcode = await self._amap_adcode(session, loc, key, kwargs)
+        city = adcode or loc
+        url, parser = self.source_url("amap", city, key)
+        payload = await self._fetch_json(session, url, kwargs)
+        if payload is None:
+            return ""
+        return parser(payload)
 
     @staticmethod
     def _parse(payload: Any) -> str:
@@ -272,6 +342,30 @@ class WeatherManager:
                 bits.append(f"{temp}°C")
             if feels != "" and feels != temp:
                 bits.append(f"体感{feels}°C")
+            if humidity != "":
+                bits.append(f"湿度{humidity}%")
+            return "，".join(bits)
+        except Exception:
+            return ""
+
+    @staticmethod
+    def _parse_amap(payload: Any) -> str:
+        """解析高德天气（extensions=base）负载。"""
+        try:
+            if not isinstance(payload, dict) or str(payload.get("status", "")) != "1":
+                return ""
+            lives = payload.get("lives") or []
+            if not lives or not isinstance(lives[0], dict):
+                return ""
+            live = lives[0]
+            desc = str(live.get("weather", "") or "").strip()
+            temp = str(live.get("temperature", "") or "").strip()
+            humidity = str(live.get("humidity", "") or "").strip()
+            bits: list[str] = []
+            if desc:
+                bits.append(desc)
+            if temp != "":
+                bits.append(f"{temp}°C")
             if humidity != "":
                 bits.append(f"湿度{humidity}%")
             return "，".join(bits)

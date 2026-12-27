@@ -286,7 +286,7 @@ def test_apply_fallback_to_contexts_when_temp_part_unavailable(tmp_path, clock, 
     req = SlotsNoPartsReq()
     ctx = _ctx("你好", now=clock.ts())
     res = m["builder"].apply(req, ctx)
-    assert req.system_prompt == "基础系统提示"
+    assert req.system_prompt.startswith("基础系统提示")
     assert len(req.contexts) == 1
     content = req.contexts[0]["content"]
     assert FALLBACK_NOTE in content
@@ -881,6 +881,7 @@ def test_outfit_in_state_block(tmp_path, clock, db):
 
 def test_outfit_from_persona_clothing(tmp_path, clock, db):
     config = Config({"data_dir": str(tmp_path)})
+    config.set("outfit_enabled", True)
     config.set("persona_core", "你是小伴，平时爱穿米色针织开衫和格子裙，喜欢撒娇。")
     config.set("outfit_preset", "")
     config.set("outfit_scene_variation", False)

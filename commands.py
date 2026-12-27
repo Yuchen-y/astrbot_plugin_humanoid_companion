@@ -137,11 +137,9 @@ class CompanionCommands:
         if admins:
             return uid in admins
         try:
-            if event.is_admin():
-                return True
+            return bool(event.is_admin())
         except Exception:
-            pass
-        return not _is_group(event)
+            return False
 
     def _target_uid(self, event: Any, tokens: list[str]) -> str:
         for t in tokens:

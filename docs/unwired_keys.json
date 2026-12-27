@@ -11,10 +11,13 @@
   "humanization_enabled",
   "inject_include_raw_events",
   "inject_temporal_aggregate_max_chars",
+  "intimacy_libido_rise",
   "log_life",
   "log_retrieval",
   "low_information_gap_minutes",
   "memory_rebuild_enabled",
+  "mood_log_max_entries",
+  "probe_after_minutes",
   "recall_gate_timeout_seconds",
   "record_relationship_edges",
   "relax_mention_policy",
@@ -24,7 +27,10 @@
   "schedule_interrupt_on_call",
   "schedule_interrupt_quiet_minutes",
   "schedule_interrupt_ttl_minutes",
+  "scope_mode",
   "sibling_max_turns",
   "sibling_window_seconds",
-  "social_energy_recovery_interval_seconds"
+  "skip_cooldown_minutes",
+  "social_energy_recovery_interval_seconds",
+  "topic_memory_count"
 ]

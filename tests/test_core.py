@@ -39,7 +39,7 @@ class TestConfig:
         assert cfg.get_int("night_start_hour") == 23
         assert cfg.get_int("night_end_hour") == 6
         assert cfg.get_bool("life_enabled") is True
-        assert cfg.get_float("initial_affection") == 65.0
+        assert cfg.get_float("initial_affection") == 35.0
         assert cfg.get_str("bot_name") == ""
         assert cfg.get_str("timezone") == "Asia/Shanghai"
         assert cfg.get_list("friend_list") == []
@@ -152,7 +152,7 @@ class TestConfig:
         from astrbot_plugin_humanoid_companion.core.defaults import GROUPS, TYPES
 
         assert set(GROUPS) == set(TYPES)
-        assert len(GROUPS) == 543
+        assert len(GROUPS) == 544
         titles = set(GROUPS.values())
         assert "A. 基础与模型" in titles
         assert "B. 角色与人设" in titles

@@ -6,6 +6,7 @@ import asyncio
 import datetime as _dt
 import json
 import logging
+import re
 from typing import Any
 
 from ..core.clock import Clock
@@ -116,6 +117,12 @@ def _fmt_hours(hours: float) -> str:
     if abs(val - int(val)) < 1e-6:
         return str(int(val))
     return f"{val:.1f}"
+
+
+def _custom_slot_re() -> re.Pattern[str]:
+    return re.compile(
+        r"^\s*(\d{1,2}:\d{2})\s*[-~—–至]\s*(\d{1,2}:\d{2})\s*[|｜]?\s*(.*)$"
+    )
 
 
 def _hm_to_min(hm: str) -> int | None:
@@ -229,7 +236,10 @@ class ScheduleManager:
         date = self.clock.from_ts(ts).strftime("%Y-%m-%d")
         weekday = self.clock.from_ts(ts).strftime("%A")
         slots: list[dict[str, Any]] = []
-        if self.provider is not None and self.config.get_bool("use_llm_schedule", True):
+        custom = self._custom_slots(start)
+        if custom:
+            slots = custom
+        elif self.provider is not None and self.config.get_bool("use_llm_schedule", True):
             slots = await self._generate_llm(role_id, umo, date, weekday, start, end)
         if not slots:
             slots = self._template_slots(start)
@@ -338,6 +348,39 @@ class ScheduleManager:
                 slot["meta"] = {"ongoing": ongoing}
             result.append(slot)
         return result
+
+    def _custom_slots(self, day_start: int) -> list[dict[str, Any]]:
+        """从 schedule_custom_slots 解析用户自定义日程；空/全非法时返回 []（回退自动生成）。
+
+        每项形如 `HH:MM-HH:MM 活动` 或 `HH:MM-HH:MM 活动|地点`，按时间排序并自动补齐空档。
+        """
+        raw = self.config.get_list("schedule_custom_slots")
+        items: list[dict[str, Any]] = []
+        for entry in raw:
+            text = str(entry or "").strip()
+            if not text:
+                continue
+            m = _custom_slot_re().match(text)
+            if not m:
+                continue
+            s_text, e_text, rest = m.group(1), m.group(2), (m.group(3) or "").strip()
+            rest = rest.replace("｜", "|")
+            activity, _, place = rest.partition("|")
+            activity = activity.strip()[:80]
+            place = place.strip()[:40]
+            if not activity:
+                continue
+            items.append(
+                {
+                    "start": s_text,
+                    "end": e_text,
+                    "activity": activity,
+                    "place": place,
+                }
+            )
+        if not items:
+            return []
+        return self._normalize_slots(items, day_start)
 
     def _template_slots(self, day_start: int) -> list[dict[str, Any]]:
         result: list[dict[str, Any]] = []

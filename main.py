@@ -354,7 +354,7 @@ class HumanoidCompanionPlugin(Star):
         try:
             self._build(config)
             self._ready = True
-            logger.info("[%s] 已加载（v1.0.0-beta.11）：数据目录 %s", PLUGIN_NAME, self.data_dir)
+            logger.info("[%s] 已加载（v1.0.0-beta.12）：数据目录 %s", PLUGIN_NAME, self.data_dir)
         except Exception as exc:  # 初始化失败不抛出，插件保持可查看错误
             self._error = f"{type(exc).__name__}: {exc}"
             logger.error("[%s] 初始化失败：%s", PLUGIN_NAME, self._error, exc_info=True)
@@ -704,11 +704,22 @@ class HumanoidCompanionPlugin(Star):
                         now=now,
                     )
                     memory_blocks = mem_inj.to_tuples()
+                    if bool(getattr(mem_inj, "empty_notice", False)) and not mem_inj.blocks:
+                        memory_blocks.append(
+                            (
+                                "memory_empty",
+                                "记忆",
+                                "（这轮没想起什么相关的记忆；如果对方提起以前的事而你没印象，就老实说记不清了，别硬编。）",
+                                48,
+                                12,
+                            )
+                        )
                     memory_meta = {
                         "blocks": [b.name for b in mem_inj.blocks],
                         "tokens": mem_inj.tokens,
                         "dropped": list(mem_inj.dropped),
                         "disclosure": bool(mem_inj.disclosure),
+                        "empty_notice": bool(getattr(mem_inj, "empty_notice", False)),
                     }
                     _set_extra(event, "_hc_memory_meta", memory_meta)
                 except Exception as exc:
@@ -1097,7 +1108,7 @@ class HumanoidCompanionPlugin(Star):
 
     # ------------------------------------------------------------------ 命令
     @filter.command("companion", alias={"伴侣"})
-    async def companion_command(self, event: Any, args: GreedyStr = "") -> Any:
+    async def companion_command(self, event: Any, args: GreedyStr) -> Any:
         """插件命令入口：/companion <子命令> 或 /伴侣 <子命令>。"""
         text = await self.commands.handle(event, str(args or ""))
         yield event.plain_result(text)

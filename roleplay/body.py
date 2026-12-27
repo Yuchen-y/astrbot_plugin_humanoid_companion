@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import datetime as _dt
 import logging
+import random
 from typing import Any
 
 from ..core.clock import Clock
@@ -83,12 +85,12 @@ class BodyManager:
         start_str = self.db.get_meta(start_key)
         today = self.clock.date_str(ts)
         if not start_str:
-            start_str = today
+            # 首次使用随机落点：避免所有人一上来都是「经期第 1 天」
+            offset = random.randrange(0, cycle_length)
+            start_str = (self.clock.from_ts(ts).date() - _dt.timedelta(days=offset)).strftime("%Y-%m-%d")
             self.db.set_meta(start_key, start_str)
         try:
             y, m, d = (int(x) for x in str(start_str).split("-")[:3])
-            import datetime as _dt
-
             start_date = _dt.date(y, m, d)
             cur_date = self.clock.from_ts(ts).date()
             elapsed = (cur_date - start_date).days

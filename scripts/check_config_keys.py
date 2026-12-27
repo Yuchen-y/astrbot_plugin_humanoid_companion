@@ -36,6 +36,9 @@ RUNTIME_FILES = ("main.py", "commands.py")
 # 追加在 schema description 里表示「配置存在但当前不生效」的标记
 MARKERS = ("（预留", "未生效", "（仅为兼容")
 
+# 只在 core/config.py 里通过 getter 读取、但实际上由配置层自己消费的键
+WIRED_SPECIAL = {"role_bindings"}
+
 
 def _runtime_sources() -> list[Path]:
     files: list[Path] = []
@@ -48,11 +51,8 @@ def _runtime_sources() -> list[Path]:
         if not base.exists():
             continue
         files.extend(sorted(base.rglob("*.py")))
-    return [
-        p
-        for p in files
-        if "__pycache__" not in p.parts and p != ROOT / "core" / "defaults.py"
-    ]
+    skipped = {ROOT / "core" / "defaults.py", ROOT / "core" / "config.py"}
+    return [p for p in files if "__pycache__" not in p.parts and p not in skipped]
 
 
 def _code_text() -> str:
@@ -140,6 +140,8 @@ def scan() -> dict:
     # 3) 未接线键（运行时源码里完全没有出现该键的字符串字面量）
     unwired: list[str] = []
     for key in sorted(TYPES):
+        if key in WIRED_SPECIAL:
+            continue
         if not re.search(rf"""["']{re.escape(key)}["']""", code):
             unwired.append(key)
     unwired_in_tests = [k for k in unwired if re.search(rf"""["']{re.escape(k)}["']""", tests)]
