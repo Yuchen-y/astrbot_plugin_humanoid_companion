@@ -241,6 +241,91 @@ def test_panel_proactive_transfer_diagnostics(tmp_path, clock):
     assert all(c["ok"] for c in dg["checks"] if c["name"] in ("database", "data_dir", "integrity"))
 
 
+def test_panel_proactive_waiting_view(tmp_path, clock):
+    """「等待触发」视图：在途 wake、未消费由头、冲动值、目标与最近尝试。"""
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    panel = plugin.panel
+    now = int(clock.ts())
+
+    # 空库：结构化返回、计数为 0
+    w0 = panel.proactive_view(UMO)["waiting"]
+    assert w0["count"] == 0 and w0["pending_count"] == 0 and w0["anchor_count"] == 0
+    assert w0["pending"] == [] and w0["anchors"] == [] and w0["targets"] == []
+
+    # 登记目标（空 umo 时按目标汇总）
+    plugin.proactive.register_target(UMO, UID, "default", False, now=now)
+    # 在途消息（有效）
+    plugin.proactive._set_pending(
+        UMO,
+        {
+            "ts": now - 120,
+            "ledger_id": 77,
+            "cue": "想起你之前提过的事，想问问后来怎样了",
+            "kind": "continue",
+            "intent": "继续未完话题",
+            "user_id": UID,
+            "role_id": "default",
+            "is_group": False,
+            "gates": [{"name": "gap", "ok": True}],
+            "payload": {"topic": "x"},
+            "manual": False,
+        },
+    )
+    # 过期在途消息不展示
+    plugin.db.set_meta(
+        "proactive_pending:aiocqhttp:FriendMessage:20002",
+        {"ts": now - 3600, "ledger_id": 78, "kind": "impulse", "intent": "x"},
+    )
+    plugin.proactive.register_target("aiocqhttp:FriendMessage:20002", "20002", "default", False, now=now)
+    # 由头：一个到点、一个未到点、一个已过期、一个已消费
+    plugin.db.set_meta(
+        f"proactive_anchors:{UMO}",
+        [
+            {"id": "loop:1", "kind": "loop", "about": "时间库偏差", "loop_id": 1,
+             "due_at": now - 60, "expire_at": now + 3600, "created_at": now - 7200, "consumed_at": 0},
+            {"id": "time:2", "kind": "time", "about": "周末爬山", "due_at": now + 3600,
+             "expire_at": now + 7200, "created_at": now - 60, "consumed_at": 0},
+            {"id": "time:3", "kind": "time", "about": "旧事", "due_at": now - 7200,
+             "expire_at": now - 3600, "created_at": now - 9000, "consumed_at": 0},
+            {"id": "loop:4", "kind": "loop", "about": "已消费", "due_at": now - 60,
+             "expire_at": now + 3600, "created_at": now - 3600, "consumed_at": now - 30},
+        ],
+    )
+    # 冲动值
+    plugin.db.set_meta(
+        f"proactive_urge:{UMO}",
+        {"value": 3.2, "updated_at": now, "last_fire_at": 0, "fires_today": 1, "day": "2026-12-27"},
+    )
+    plugin.db.set_meta(
+        f"last_proactive:{UMO}",
+        {"ts": now - 60, "code": "GAP_TOO_SHORT", "detail": "距上次互动 2 分钟 < 有效间隔 30 分钟", "via": "skipped"},
+    )
+
+    w = panel.proactive_view(UMO)["waiting"]
+    assert w["pending_count"] == 1 and w["anchor_count"] == 2 and w["count"] == 3
+    pend = w["pending"][0]
+    assert pend["ledger_id"] == 77 and pend["kind"] == "continue" and pend["age_seconds"] == 120
+    assert pend["expires_in_seconds"] == 480 and "想起你" in pend["cue"]
+    assert pend["manual"] is False and len(pend["gates"]) == 1
+    # 到点的排在前面，过期/已消费的不出现
+    ids = [a["id"] for a in w["anchors"]]
+    assert ids == ["loop:1", "time:2"]
+    assert w["anchors"][0]["status"] == "due" and w["anchors"][1]["status"] == "waiting"
+    assert w["anchors"][0]["about"] == "时间库偏差"
+    assert w["anchors"][1]["due_in_seconds"] == 3600
+    # 冲动值与目标
+    urg = [u for u in w["urges"] if u["umo"] == UMO][0]
+    assert urg["value"] == 3.2 and urg["threshold"] == 2.1 and urg["ready"] is True
+    tmap = {t["umo"]: t for t in w["targets"]}
+    assert tmap[UMO]["pending"] is True and tmap[UMO]["pending_ledger_id"] == 77
+    assert tmap[UMO]["last_proactive"]["code"] == "GAP_TOO_SHORT"
+    # umo 为空：按全部登记目标汇总（含过期 pending 的目标，但不计入 pending）
+    wall = panel.proactive_view("")["waiting"]
+    assert wall["pending_count"] == 1
+    assert {t["umo"] for t in wall["targets"]} == {UMO, "aiocqhttp:FriendMessage:20002"}
+
+
 def test_panel_register_routes(tmp_path, clock):
     plugin = _make_plugin(tmp_path)
     plugin.clock = clock
@@ -628,6 +713,13 @@ def test_panel_role_delete_protects_data(tmp_path, clock):
     assert plugin.db.get_role("小猫") is None
     assert plugin.db.list_relations("小猫") == []
     assert [r["id"] for r in panel.roles()["roles"]] == ["default"]
+
+
+def test_panel_view_html_has_proactive_waiting_view():
+    html = _panel_html()
+    assert "等待触发" in html and 'id="pro-waiting-body"' in html and 'id="pro-waiting-count"' in html
+    assert "function renderWaiting" in html and "renderWaiting(d.waiting" in html
+    assert "待发送" in html and "在途消息" in html and "待触发由头" in html
 
 
 def test_panel_view_html_has_roles_tab_and_overview_stats_fallback():

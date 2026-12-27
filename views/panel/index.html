@@ -432,6 +432,11 @@
   </section>
   <section id="tab-proactive">
     <div class="card">
+      <h2>等待触发 <span class="count" id="pro-waiting-count"></span></h2>
+      <div class="faint">待发送消息 = 在途的主动消息（wake 已记账、等主模型回写）＋ 未消费的由头（未完成话题 / 约定时间，到点可触发）。</div>
+      <div id="pro-waiting-body" class="muted"><span class="spinner"></span>加载中…</div>
+    </div>
+    <div class="card">
       <h2>主动消息</h2>
       <div class="row">
         <input id="pro-umo" class="grow" placeholder="会话 umo（可选，如 aiocqhttp:FriendMessage:12345）" />
@@ -901,13 +906,68 @@
     const k = state === "delivered" ? "ok" : state === "failed" ? "err" : state === "unknown" ? "warn" : "info";
     return badge(state || "-", k);
   }
+  function renderWaiting(w) {
+    const body = $("pro-waiting-body");
+    const cnt = $("pro-waiting-count");
+    if (!body) return;
+    w = w || {};
+    const total = Number(w.count || 0);
+    if (cnt) cnt.textContent = total ? String(total) : "";
+    const pendRows = (w.pending || []).map((p) => [
+      esc(p.umo),
+      badge(p.kind || "-", "info"),
+      esc(p.intent || "-"),
+      esc(p.age_seconds) + "s / 剩 " + esc(p.expires_in_seconds) + "s",
+      esc(p.cue || ""),
+      p.manual ? badge("手动", "warn") : badge("自动", "off"),
+    ]);
+    const ancRows = (w.anchors || []).map((a) => [
+      esc(a.umo),
+      esc(a.about || a.id),
+      badge(a.kind || "-", "info"),
+      a.status === "due" ? badge("到点", "ok") : badge("等待", "info"),
+      a.status === "due" ? "可触发" : (a.due_in_seconds ? "约 " + Math.ceil(a.due_in_seconds / 60) + " 分钟后" : "—"),
+      fmtTime(a.due_at),
+      fmtTime(a.expire_at),
+    ]);
+    const urgeRows = (w.urges || []).map((u) => [
+      esc(u.umo), esc(u.value), esc(u.threshold),
+      u.ready ? badge("就绪", "ok") : badge("未到", "off"),
+      esc(u.fires_today),
+    ]);
+    const tRows = (w.targets || []).map((t) => [
+      esc(t.umo), esc(t.role_id), esc(t.user_id),
+      t.is_group ? badge("群", "info") : badge("私聊", "info"),
+      t.pending ? badge("在途", "warn") : badge("空闲", "off"),
+      t.paused ? badge("已暂停", "warn") : badge("正常", "ok"),
+      fmtTime(t.last_seen),
+      esc(((t.last_proactive || {}).code) || "-") +
+        (((t.last_proactive || {}).detail) ? "：" + esc(t.last_proactive.detail) : ""),
+    ]);
+    body.innerHTML =
+      '<div class="row">' +
+      badge("待发送 " + total + " 条", total ? "warn" : "off") +
+      badge("在途 " + Number(w.pending_count || 0), Number(w.pending_count || 0) ? "warn" : "off") +
+      badge("由头 " + Number(w.anchor_count || 0), Number(w.anchor_count || 0) ? "info" : "off") +
+      badge("目标 " + ((w.targets || []).length), "info") +
+      "</div>" +
+      (w.error ? '<div class="notice err">等待触发读取失败：' + esc(w.error) + "</div>" : "") +
+      '<h2>在途消息</h2>' + table(["会话", "类型", "意图", "已等待 / 剩余", "由头 / 提示", "触发方式"], pendRows) +
+      '<h2 style="margin-top:16px">待触发由头</h2>' + table(["会话", "由头", "类型", "状态", "预计", "到点时间", "过期时间"], ancRows) +
+      '<h2 style="margin-top:16px">冲动值</h2>' + table(["会话", "冲动值", "阈值", "是否就绪", "今日已发"], urgeRows) +
+      '<h2 style="margin-top:16px">目标</h2>' + table(["会话", "角色", "用户", "类型", "在途", "状态", "最近出现", "最近一次尝试"], tRows);
+  }
+
   async function loadProactive() {
     const box = $("pro-body");
+    const waitBox = $("pro-waiting-body");
+    if (waitBox) waitBox.innerHTML = loadingBox();
     box.innerHTML = loadingBox();
     try {
       const umo = $("pro-umo").value.trim();
       const d = await apiGet("/panel/proactive", { umo: umo, limit: 30 });
       if (d.error) { box.innerHTML = '<div class="notice err">' + esc(d.error) + "</div>"; return; }
+      renderWaiting(d.waiting || {});
       const rows = (d.ledger || []).map((r) => [
         '<span class="mono">' + esc(r.id) + "</span>", esc(r.umo), badge(r.kind || "-"), esc(r.intent),
         ledgerBadge(r.state), esc(r.text), fmtTime(r.sent_at), esc(r.error || "")

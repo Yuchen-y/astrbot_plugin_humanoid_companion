@@ -22,7 +22,7 @@ PLUGIN_NAME = "astrbot_plugin_humanoid_companion"
 # 配置里这些片段视为敏感，读接口一律打码
 _SECRET_PARTS = ("token", "secret", "password", "api_key", "cookie")
 
-_VERSION = "1.0.0-beta.17"
+_VERSION = "1.0.0-beta.18"
 
 # 这些配置键的值是 AstrBot 的 provider id，面板里应渲染成下拉框而不是手动输入
 _PROVIDER_KEY_KINDS = {
@@ -1167,6 +1167,174 @@ class PanelService:
                 out["last_proactive"] = db.get_meta(f"last_proactive:{umo}") or {}
             except Exception:
                 pass
+        try:
+            out["waiting"] = self._proactive_waiting(proactive, db, umo)
+        except Exception as exc:
+            out["waiting"] = {
+                "count": 0,
+                "pending_count": 0,
+                "anchor_count": 0,
+                "pending": [],
+                "anchors": [],
+                "urges": [],
+                "targets": [],
+                "error": str(exc),
+            }
+        return out
+
+    # 与 proactive.engine.PENDING_TTL_SECONDS 保持一致：wake 在途消息超过该秒数视为失效
+    _PENDING_TTL = 600
+
+    def _proactive_waiting(self, proactive: Any, db: Any, umo: str = "") -> dict[str, Any]:
+        """「等待触发」视图：在途 wake、到点/未到点的由头（anchor）、各目标冲动值与最近尝试。
+
+        - pending：`proactive_pending:{umo}`（wake 模式已记账但主模型尚未回写的在途消息，TTL 600s）
+        - anchors：`proactive_anchors:{umo}` 未消费、未过期的由头（loop 未完成话题 / 时间约定）；
+          按 due_at 分 `waiting`（还没到点）与 `due`（到点可触发）
+        - urges：`UrgeManager.summary(umo)` 冲动值
+        - targets：`proactive_targets` 登记的会话 + 最近一次尝试摘要（`last_proactive`）
+        选定 umo 时只看该会话；未指定时汇总全部已登记目标。
+        """
+        out: dict[str, Any] = {
+            "now": 0,
+            "count": 0,
+            "pending_count": 0,
+            "anchor_count": 0,
+            "pending": [],
+            "anchors": [],
+            "urges": [],
+            "targets": [],
+        }
+        try:
+            now = int(self.clock.ts()) if self.clock is not None else int(time.time())
+        except Exception:
+            now = int(time.time())
+        out["now"] = now
+        targets: list[dict[str, Any]] = []
+        try:
+            if proactive is not None and hasattr(proactive, "targets"):
+                targets = [t for t in proactive.targets() if isinstance(t, dict)]
+        except Exception:
+            targets = []
+        tmap = {str(t.get("umo", "") or ""): t for t in targets}
+        umos: list[str] = []
+        if umo:
+            umos = [umo]
+        else:
+            for t in targets:
+                u = str(t.get("umo", "") or "")
+                if u and u not in umos:
+                    umos.append(u)
+        ttl = int(self._PENDING_TTL)
+        pending_items: list[dict[str, Any]] = []
+        anchor_items: list[dict[str, Any]] = []
+        urge_items: list[dict[str, Any]] = []
+        target_rows: list[dict[str, Any]] = []
+        for u in umos:
+            t = tmap.get(u, {})
+            try:
+                raw_p = db.get_meta(f"proactive_pending:{u}", None)
+            except Exception:
+                raw_p = None
+            pending = None
+            if isinstance(raw_p, dict):
+                try:
+                    pts = int(raw_p.get("ts", 0) or 0)
+                except Exception:
+                    pts = 0
+                if pts > 0 and (now - pts) <= ttl:
+                    pending = raw_p
+                    pending_items.append(
+                        {
+                            "umo": u,
+                            "ledger_id": int(raw_p.get("ledger_id", 0) or 0),
+                            "kind": str(raw_p.get("kind", "") or ""),
+                            "intent": str(raw_p.get("intent", "") or ""),
+                            "ts": pts,
+                            "age_seconds": max(0, now - pts),
+                            "ttl_seconds": ttl,
+                            "expires_in_seconds": max(0, ttl - (now - pts)),
+                            "user_id": str(raw_p.get("user_id", "") or ""),
+                            "role_id": str(raw_p.get("role_id", "") or ""),
+                            "is_group": bool(raw_p.get("is_group")),
+                            "manual": bool(raw_p.get("manual")),
+                            "gates": raw_p.get("gates") if isinstance(raw_p.get("gates"), list) else [],
+                            "cue": str(raw_p.get("cue", "") or "")[:300],
+                        }
+                    )
+            try:
+                raw_a = db.get_meta(f"proactive_anchors:{u}", [])
+            except Exception:
+                raw_a = []
+            for a in raw_a if isinstance(raw_a, list) else []:
+                if not isinstance(a, dict) or not a.get("id"):
+                    continue
+                if int(a.get("consumed_at", 0) or 0) > 0:
+                    continue
+                try:
+                    due = int(a.get("due_at", 0) or 0)
+                    exp = int(a.get("expire_at", 0) or 0)
+                except Exception:
+                    continue
+                if exp and now >= exp:
+                    continue
+                anchor_items.append(
+                    {
+                        "umo": u,
+                        "id": str(a.get("id", "")),
+                        "kind": str(a.get("kind", "") or ""),
+                        "about": str(a.get("about", "") or "")[:80],
+                        "loop_id": int(a.get("loop_id", 0) or 0),
+                        "created_at": int(a.get("created_at", 0) or 0),
+                        "due_at": due,
+                        "expire_at": exp,
+                        "due_in_seconds": max(0, due - now) if due else 0,
+                        "expires_in_seconds": max(0, exp - now) if exp else 0,
+                        "status": "due" if (due and now >= due) else "waiting",
+                    }
+                )
+            urge: dict[str, Any] = {}
+            try:
+                if proactive is not None and hasattr(proactive, "urge") and hasattr(proactive.urge, "summary"):
+                    urge = proactive.urge.summary(u)
+            except Exception:
+                urge = {}
+            if urge:
+                urge_items.append({"umo": u, **urge})
+            try:
+                last = db.get_meta(f"last_proactive:{u}", None) or {}
+            except Exception:
+                last = {}
+            paused = False
+            try:
+                if proactive is not None and hasattr(proactive, "paused"):
+                    paused = bool(proactive.paused(u))
+            except Exception:
+                paused = False
+            if t:
+                target_rows.append(
+                    {
+                        "umo": u,
+                        "user_id": str(t.get("user_id", "") or ""),
+                        "role_id": str(t.get("role_id", "") or ""),
+                        "is_group": bool(t.get("is_group")),
+                        "last_seen": int(t.get("last_seen", 0) or 0),
+                        "registered_at": int(t.get("registered_at", 0) or 0),
+                        "pending": pending is not None,
+                        "pending_ledger_id": int((pending or {}).get("ledger_id", 0) or 0),
+                        "paused": paused,
+                        "last_proactive": last if isinstance(last, dict) else {},
+                    }
+                )
+        pending_items.sort(key=lambda x: x["ts"])
+        anchor_items.sort(key=lambda x: (0 if x["status"] == "due" else 1, x["due_at"] or 0))
+        out["pending"] = pending_items
+        out["anchors"] = anchor_items
+        out["urges"] = urge_items
+        out["targets"] = target_rows
+        out["pending_count"] = len(pending_items)
+        out["anchor_count"] = len(anchor_items)
+        out["count"] = len(pending_items) + len(anchor_items)
         return out
 
     def proactive_action(self, action: str, *, umo: str = "", reason: str = "") -> dict[str, Any]:

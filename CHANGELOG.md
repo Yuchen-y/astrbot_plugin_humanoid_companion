@@ -1,7 +1,30 @@
 # Changelog
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的预发布节奏：
-M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`，合并补全与配置诚实化 = `1.0.0-beta.11`，默认值调优与高德天气 = `1.0.0-beta.12`，角色管理与概览修复 = `1.0.0-beta.13`，按角色人设与配置分域 = `1.0.0-beta.14`，面板弹窗修复 = `1.0.0-beta.15`，角色改 ID 与指令组权限 = `1.0.0-beta.16`，Web 日程页签 = `1.0.0-beta.17`。
+M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`，合并补全与配置诚实化 = `1.0.0-beta.11`，默认值调优与高德天气 = `1.0.0-beta.12`，角色管理与概览修复 = `1.0.0-beta.13`，按角色人设与配置分域 = `1.0.0-beta.14`，面板弹窗修复 = `1.0.0-beta.15`，角色改 ID 与指令组权限 = `1.0.0-beta.16`，Web 日程页签 = `1.0.0-beta.17`，主动消息等待触发视图 = `1.0.0-beta.18`。
+
+## 1.0.0-beta.18 — 主动消息「等待触发」视图（2026-12-27）
+
+> 需求（m10827）：主动消息添加一个等待触发的界面，可视化有多少个待发送消息。
+
+### 新增
+
+- **面板「等待触发」视图**：「主动消息」页签顶部新增卡片，显示**待发送消息总数**（= 在途消息 + 待触发由头）、在途 wake 消息、待触发由头、各目标冲动值与就绪状态、已登记目标（角色/用户/类型/暂停/最近一次尝试与原因码）。
+  - **在途消息**：wake 模式已写入账本但仍等主模型回写的消息（`proactive_pending:{umo}`，TTL 600s），显示会话、类型、意图、已等待/剩余秒数、由头提示、手动/自动。
+  - **待触发由头**：`proactive_anchors:{umo}` 中未消费、未过期的由头（`loop` 未完成话题 / `time` 时间约定），按 `due_at` 分为「到点（可触发）」与「等待（约 N 分钟后）」，显示到点/过期时间。
+  - **冲动值**：`UrgeManager.summary` 的 value/threshold/ready/fires_today。
+  - **目标**：`proactive_targets` 登记会话 + `last_proactive` 最近一次尝试（如 `GAP_TOO_SHORT` / `LOW_URGE`）与暂停状态。
+  - 指定 `umo` 时只看该会话（即使该 umo 未登记目标，也能看到其 pending/anchors/urge）；`umo` 为空时按全部已登记目标汇总。
+- **接口**：`GET /panel/proactive` 新增 `waiting` 字段（`count/pending_count/anchor_count/pending/anchors/urges/targets`）；`PanelService._proactive_waiting()` 纯数据快照，异常 fail-open 返回空结构 + `error`。接口数仍为 25（在既有 `/panel/proactive` 上扩展）。
+
+### 变更
+
+- 版本 `1.0.0-beta.18`；README 版本行/路线表/接口说明/测试数（376→378）；CHANGELOG 同步。
+
+### 测试
+
+- `tests/test_panel_bridge.py` 新增 `test_panel_proactive_waiting_view`（空库结构、在途消息与过期过滤、由头到点/等待/过期/已消费、冲动值、目标与最近尝试、按 umo 与全量汇总）与 `test_panel_view_html_has_proactive_waiting_view`（HTML 控件/JS/文案）。
+- 全套 `378 passed`；`python3 scripts/check_config_keys.py` 通过。
 
 ## 1.0.0-beta.17 — Web 日程页签（2026-12-27）
 
