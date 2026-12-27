@@ -370,6 +370,7 @@
   <button data-tab="overview" class="active"><span class="ico">◈</span>概览</button>
   <button data-tab="memories"><span class="ico">▤</span>记忆</button>
   <button data-tab="events"><span class="ico">≣</span>事件</button>
+  <button data-tab="schedule"><span class="ico">◷</span>日程</button>
   <button data-tab="proactive"><span class="ico">✉</span>主动消息</button>
   <button data-tab="roles"><span class="ico">◉</span>角色</button>
   <button data-tab="config"><span class="ico">⚙</span>配置</button>
@@ -415,6 +416,18 @@
         <span class="faint">最近事件（用户/机器人消息与回合记录，按时间倒序）</span>
       </div>
       <div id="ev-body" class="muted"><span class="spinner"></span>加载中…</div>
+    </div>
+  </section>
+  <section id="tab-schedule">
+    <div class="card">
+      <h2>今日日程 <span class="count" id="sch-count"></span></h2>
+      <div class="row">
+        <select id="sch-role" style="width:180px" title="选择角色"></select>
+        <button class="primary" id="sch-load">刷新</button>
+        <span class="faint">查看角色今天的日程安排、当前/下一个活动、手头未完的事与临时事件</span>
+      </div>
+      <div id="sch-info" class="muted"></div>
+      <div id="sch-body" class="muted"><span class="spinner"></span>加载中…</div>
     </div>
   </section>
   <section id="tab-proactive">
@@ -655,6 +668,7 @@
     if (name === "overview") loadOverview();
     else if (name === "memories") loadMemories();
     else if (name === "events") loadEvents();
+    else if (name === "schedule") loadSchedule();
     else if (name === "proactive") loadProactive();
     else if (name === "roles") loadRoles();
     else if (name === "config") loadConfig();
@@ -714,6 +728,7 @@
         relCell(r.user_id, "social_energy", "社交", r.social_energy),
         esc(r.relation_stage),
       ]);
+      const sch = d.schedule || {};
       const mem = d.memory || {};
       const store = mem.store || mem;
       box.innerHTML =
@@ -721,6 +736,7 @@
         '<div class="kv clickable" data-go="roles" title="点击打开角色页"><div class="k">角色</div><div class="v small">' + esc(d.role_id) + "</div></div>" +
         '<div class="kv clickable" data-go="memories" title="点击打开记忆页"><div class="k">记忆条数</div><div class="v">' + esc(store.memories_active != null ? store.memories_active : "-") + "</div></div>" +
         '<div class="kv clickable" data-go="events" title="点击打开事件页"><div class="k">事件 / 总结</div><div class="v small">' + esc(store.events != null ? store.events : "-") + " / " + esc(store.summaries != null ? store.summaries : "-") + "</div></div>" +
+        '<div class="kv clickable" data-go="schedule" title="点击打开日程页"><div class="k">今日日程</div><div class="v small">' + esc(sch.sleeping ? "睡觉中" : (sch.current || "暂无日程")) + "</div></div>" +
         switchTile("主动消息", sw.proactive_enabled, "proactive_enabled") +
         switchTile("群聊主动", sw.group_proactive_enabled, "group_proactive_enabled") +
         switchTile("跨群记忆", sw.memory_cross_group_enabled, "memory_cross_group_enabled") +
@@ -811,6 +827,70 @@
         esc(e.text)
       ]);
       box.innerHTML = table(["ID", "类型", "用户", "发送方", "时间", "总结", "内容"], rows);
+    } catch (e) {
+      box.innerHTML = errBox(e);
+    }
+  }
+
+  // ── 日程 ──
+  async function ensureSchRoles() {
+    const sel = $("sch-role");
+    if (!sel || sel.options.length > 0) return;
+    try {
+      const d = await apiGet("/panel/roles");
+      const roles = d.roles || [];
+      sel.innerHTML = roles.map((r) =>
+        '<option value="' + esc(r.id) + '">' + esc(r.id) +
+        (r.name && r.name !== r.id ? "（" + esc(r.name) + "）" : "") + "</option>"
+      ).join("");
+    } catch (e) { /* 角色列表失败不影响日程刷新 */ }
+  }
+  function schPhase(s) {
+    if (s === "current") return badge("进行中", "ok");
+    if (s === "next") return badge("下一个", "info");
+    if (s === "past") return '<span class="faint">已结束</span>';
+    return '<span class="faint">待开始</span>';
+  }
+  async function loadSchedule() {
+    const box = $("sch-body");
+    box.innerHTML = loadingBox();
+    try {
+      await ensureSchRoles();
+      const sel = $("sch-role");
+      const params = {};
+      if (sel && sel.value) params.role_id = sel.value;
+      const d = await apiGet("/panel/schedule", params);
+      if (d.error) { box.innerHTML = '<div class="notice err">' + esc(d.error) + "</div>"; $("sch-info").innerHTML = ""; return; }
+      if (sel && d.role_id && !sel.value) sel.value = d.role_id;
+      $("sch-count").textContent = "（角色 " + esc(d.role_id || "-") + "）";
+      const parts = [];
+      parts.push(badge("日期：" + (d.date || "-"), "info"));
+      parts.push(d.sleeping ? badge("正在睡觉", "warn") : badge("清醒", "ok"));
+      if (!d.life_enabled) parts.push(badge("生活系统已关闭", "off"));
+      if (!d.schedule_enabled) parts.push(badge("日程已关闭", "off"));
+      if (d.current) parts.push("当前：" + esc(d.current.start + "-" + d.current.end + " " + d.current.activity + (d.current.place ? "（" + d.current.place + "）" : "")));
+      if (d.next) parts.push("下一个：" + esc(d.next.start + "-" + d.next.end + " " + d.next.activity));
+      if (d.generated_at_text) parts.push("生成于：" + esc(d.generated_at_text));
+      $("sch-info").innerHTML = '<div class="row" style="margin:8px 0">' + parts.join("") + "</div>";
+      const rows = (d.items || []).map((s) => [
+        '<span class="mono">' + esc(s.start) + "-" + esc(s.end) + "</span>",
+        esc(s.activity || "-"),
+        esc(s.place || "-"),
+        esc(s.status || ""),
+        schPhase(s.phase)
+      ]);
+      let html = rows.length
+        ? table(["时间", "活动", "地点", "状态", "阶段"], rows)
+        : '<div class="notice warn">今天还没有日程。可发送「/companion schedule refresh」让角色重新生成，或等下一轮对话自动安排。</div>';
+      const extra = [];
+      if (d.event && d.event.activity) {
+        extra.push("临时事件：" + esc(d.event.start + "-" + d.event.end + " " + d.event.activity + (d.event.place ? "（" + d.event.place + "）" : "")));
+      }
+      if (d.ongoing && d.ongoing.length) {
+        extra.push("手头未完的事：" + d.ongoing.map((o) => esc(o.what) + (o.at_text ? "（" + esc(o.at_text) + "）" : "")).join("；"));
+      }
+      if (extra.length) html += '<div class="row" style="margin-top:8px">' + extra.join(" ") + "</div>";
+      box.innerHTML = html;
     } catch (e) {
       box.innerHTML = errBox(e);
     }
@@ -1405,6 +1485,8 @@
   });
   $("ev-load").addEventListener("click", loadEvents);
   $("ev-limit").addEventListener("keydown", (ev) => { if (ev.key === "Enter") loadEvents(); });
+  $("sch-load").addEventListener("click", loadSchedule);
+  $("sch-role").addEventListener("change", loadSchedule);
   $("tr-import").addEventListener("click", () => $("tr-file").click());
   $("tr-file").addEventListener("change", (ev) => {
     const f = ev.target.files && ev.target.files[0];

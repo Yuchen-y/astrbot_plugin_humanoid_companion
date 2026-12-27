@@ -246,11 +246,12 @@ def test_panel_register_routes(tmp_path, clock):
     plugin.clock = clock
     ctx = FakeContext()
     routes = plugin.panel.register(ctx)
-    assert len(routes) == 24
+    assert len(routes) == 25
     assert all(r.startswith("/astrbot_plugin_humanoid_companion/panel/") for r in routes)
     assert "/astrbot_plugin_humanoid_companion/panel/memory/restore" in routes
     assert "/astrbot_plugin_humanoid_companion/panel/memory/audit" in routes
     assert "/astrbot_plugin_humanoid_companion/panel/events" in routes
+    assert "/astrbot_plugin_humanoid_companion/panel/schedule" in routes
     assert "/astrbot_plugin_humanoid_companion/panel/backup/download" in routes
     assert "/astrbot_plugin_humanoid_companion/panel/roles/change-id" in routes
     assert "/astrbot_plugin_humanoid_companion/panel/relation/update" in routes
@@ -271,6 +272,38 @@ def test_panel_register_routes(tmp_path, clock):
     assert ("/astrbot_plugin_humanoid_companion/panel/import", ["POST"]) in [
         (r[0], r[2]) for r in ctx.registered
     ]
+
+
+def test_panel_schedule_view(tmp_path, clock):
+    """日程页数据：无日程时空列表；生成后返回各段活动与当前/下一个；未就绪 fail-open。"""
+    plugin = _make_plugin(tmp_path)
+    plugin.clock = clock
+    empty = plugin.panel.schedule_view(role_id="default")
+    assert empty["ok"] is True
+    assert empty["role_id"] == "default"
+    assert empty["items"] == [] and empty["has_day"] is False
+    asyncio.run(plugin.schedule.ensure_today("default", now=clock.ts()))
+    view = plugin.panel.schedule_view(role_id="default")
+    assert view["ok"] is True and view["has_day"] is True
+    assert view["date"] and view["items"]
+    for item in view["items"]:
+        assert set(("id", "start", "end", "activity", "place", "phase")) <= set(item)
+        assert item["phase"] in ("current", "next", "past", "future")
+    assert "current" in [i["phase"] for i in view["items"]]
+    assert view.get("current") and view.get("next") is not None
+    plugin.schedule = None
+    off = plugin.panel.schedule_view()
+    assert off["ok"] is False and "就绪" in off["error"]
+
+
+def test_panel_view_html_has_schedule_tab():
+    html = _panel_html()
+    assert 'data-tab="schedule"' in html and 'id="tab-schedule"' in html
+    assert 'id="sch-role"' in html and 'id="sch-load"' in html and 'id="sch-body"' in html
+    assert 'data-go="schedule"' in html
+    assert "function loadSchedule" in html and "function ensureSchRoles" in html
+    assert "/panel/schedule" in html
+    assert "loadSchedule()" in html
 
 
 def test_panel_backup_and_import_buttons(tmp_path, clock):
@@ -606,6 +639,8 @@ def test_panel_view_html_has_roles_tab_and_overview_stats_fallback():
     # 概览的 store 统计：后端 memory.stats() 平铺返回，HTML 必须兼容无 store 子对象
     assert "const store = mem.store || mem;" in html
     assert "mem.store || {}" not in html
+    # 日程页签
+    assert 'data-tab="schedule"' in html and 'id="tab-schedule"' in html
 
 
 def test_panel_view_html_waits_for_bridge_and_normalizes_endpoints():

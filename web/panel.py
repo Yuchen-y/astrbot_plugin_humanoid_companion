@@ -22,7 +22,7 @@ PLUGIN_NAME = "astrbot_plugin_humanoid_companion"
 # 配置里这些片段视为敏感，读接口一律打码
 _SECRET_PARTS = ("token", "secret", "password", "api_key", "cookie")
 
-_VERSION = "1.0.0-beta.16"
+_VERSION = "1.0.0-beta.17"
 
 # 这些配置键的值是 AstrBot 的 provider id，面板里应渲染成下拉框而不是手动输入
 _PROVIDER_KEY_KINDS = {
@@ -992,6 +992,100 @@ class PanelService:
         except Exception as exc:
             return {"ok": False, "error": f"读取事件失败：{exc}", "items": [], "count": 0}
 
+    # ── 日程 ──────────────────────────────────────────────────
+    def schedule_view(self, *, role_id: str = "") -> dict[str, Any]:
+        """某角色今日日程（面板「日程」页）：各段活动、当前/下一个、手头未完的事、临时事件。"""
+        schedule = getattr(self.plugin, "schedule", None)
+        clock = self.clock
+        if schedule is None or clock is None or self.db is None:
+            return {"ok": False, "error": "日程系统未就绪", "items": []}
+        rid = str(role_id or "").strip() or self.role_id()
+        try:
+            now = int(clock.ts())
+            today = clock.from_ts(now)
+            slots = schedule.today_slots(rid, now)
+            cur = schedule.current(rid, now)
+            nxt = schedule.next(rid, now)
+            cur_id = int(cur.id) if cur is not None else 0
+            nxt_id = int(nxt.id) if nxt is not None else 0
+            items: list[dict[str, Any]] = []
+            for s in slots:
+                start_ts = int(s.start_ts or 0)
+                end_ts = int(s.end_ts or 0)
+                if int(s.id) == cur_id:
+                    phase = "current"
+                elif int(s.id) == nxt_id:
+                    phase = "next"
+                elif end_ts <= now:
+                    phase = "past"
+                else:
+                    phase = "future"
+                items.append(
+                    {
+                        "id": int(s.id),
+                        "start_ts": start_ts,
+                        "end_ts": end_ts,
+                        "start": clock.from_ts(start_ts).strftime("%H:%M"),
+                        "end": clock.from_ts(end_ts).strftime("%H:%M"),
+                        "activity": str(s.activity or ""),
+                        "place": str(s.place or ""),
+                        "status": str(s.status or ""),
+                        "phase": phase,
+                    }
+                )
+            ongoing = [
+                {
+                    "what": str(o.get("what") or ""),
+                    "at": int(o.get("at", 0) or 0),
+                    "at_text": clock.from_ts(int(o.get("at", 0) or 0)).strftime("%Y-%m-%d %H:%M")
+                    if o.get("at")
+                    else "",
+                }
+                for o in schedule.ongoing_tasks(rid, now)
+            ]
+            ev = schedule.temp_event(rid, now)
+            event: dict[str, Any] = {}
+            if ev:
+                event = {
+                    "activity": str(ev.get("activity") or ""),
+                    "place": str(ev.get("place") or ""),
+                    "start": clock.from_ts(int(ev.get("start", 0) or 0)).strftime("%H:%M"),
+                    "end": clock.from_ts(int(ev.get("end", 0) or 0)).strftime("%H:%M"),
+                    "minutes": int(ev.get("minutes", 0) or 0),
+                }
+
+            def _slot_dict(slot: Any) -> dict[str, Any]:
+                return {
+                    "id": int(slot.id),
+                    "activity": str(slot.activity or ""),
+                    "place": str(slot.place or ""),
+                    "start": clock.from_ts(int(slot.start_ts)).strftime("%H:%M"),
+                    "end": clock.from_ts(int(slot.end_ts)).strftime("%H:%M"),
+                }
+
+            gen_at = int(self.db.get_meta(f"schedule_generated_at:{rid}", 0) or 0)
+            return {
+                "ok": True,
+                "role_id": rid,
+                "now": now,
+                "date": today.strftime("%Y-%m-%d"),
+                "weekday": today.strftime("%A"),
+                "life_enabled": bool(self.config.get_bool("life_enabled", True)) if self.config else True,
+                "schedule_enabled": bool(self.config.get_bool("schedule_enabled", True)) if self.config else True,
+                "has_day": bool(items),
+                "sleeping": bool(schedule.is_sleeping(rid, now)),
+                "generated_at": gen_at,
+                "generated_at_text": clock.from_ts(gen_at).strftime("%Y-%m-%d %H:%M") if gen_at else "",
+                "items": items,
+                "current": _slot_dict(cur) if cur is not None else None,
+                "next": _slot_dict(nxt) if nxt is not None else None,
+                "ongoing": ongoing,
+                "event": event,
+                "describe_current": schedule.describe_current(rid, now),
+            }
+        except Exception as exc:
+            return {"ok": False, "error": f"读取日程失败：{exc}", "items": []}
+
     def memory_search(self, query: str = "", *, top_k: int = 8, role_id: str = "") -> dict[str, Any]:
         role_id = role_id or self.role_id()
         memory = getattr(self.plugin, "memory", None)
@@ -1618,6 +1712,10 @@ class PanelService:
                 )
             )
 
+        async def _schedule(**kwargs: Any):
+            params = await self._read_params()
+            return self._json_response(self.schedule_view(role_id=str(params.get("role_id") or "")))
+
         async def _proactive(**kwargs: Any):
             params = await self._read_params()
             return self._json_response(
@@ -1766,6 +1864,7 @@ class PanelService:
             ("/panel/memory/restore", _memory_restore, ["POST"], "恢复归档/被取代的记忆"),
             ("/panel/memory/audit", _memory_audit, ["GET"], "记忆审计日志"),
             ("/panel/events", _events, ["GET"], "最近事件列表"),
+            ("/panel/schedule", _schedule, ["GET"], "今日日程（当前/下一个/未完事/临时事件）"),
             ("/panel/proactive", _proactive, ["GET"], "主动消息账本与状态"),
             ("/panel/proactive/action", _proactive_action, ["POST"], "暂停/恢复/预览/触发主动消息"),
             ("/panel/config", _config, ["GET"], "配置分组与条目"),
