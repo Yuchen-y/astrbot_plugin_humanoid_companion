@@ -118,8 +118,9 @@ MUST_FILL_GROUPS: list[tuple[str, list[tuple[str, str]]]] = [
         [
             ("city", "如 `上海`"),
             ("weather_location", "填城市名，如 `杭州`；留空 = 沿用 city"),
-            ("weather_api_key", "高德 Web服务 Key（或 OpenWeatherMap Key）；留空 = 走 wttr.in（国内不准）"),
-            ("weather_provider", "auto / amap / owm / wttr；auto = 有 Key 用高德，否则 wttr.in"),
+            ("weather_api_key", "高德 Web服务 Key / OpenWeatherMap Key / 和风天气 API KEY；留空 = 走 wttr.in（国内不准）"),
+            ("weather_provider", "auto / amap / owm / wttr / qweather；auto = 有 Key 用高德，否则 wttr.in；qweather 还需填 weather_api_host"),
+            ("weather_api_host", "和风天气控制台分配的 API Host（如 `abcxyz.qweatherapi.com`）；仅 weather_provider=qweather 时需要"),
             ("weather_proxy", "天气请求代理，如 `http://127.0.0.1:7890`"),
             ("llm_provider_id", "后台任务模型 ID；留空 = 用当前对话模型"),
             ("llm_fallback_provider_id", "备用模型 ID"),

@@ -2153,6 +2153,8 @@ _V11_TYPES: dict[str, str] = {
     "pre_send_quiet_recheck": "bool",
     "max_burst_parts": "int",
     "weather_provider": "string",
+    "weather_api_host": "string",
+    "group_streaming_enabled": "bool",
     "schedule_custom_slots": "list",
 }
 _V11_DEFAULTS: dict[str, object] = {
@@ -2180,6 +2182,8 @@ _V11_DEFAULTS: dict[str, object] = {
     "pre_send_quiet_recheck": True,
     "max_burst_parts": 4,
     "weather_provider": "auto",
+    "weather_api_host": "",
+    "group_streaming_enabled": False,
     "schedule_custom_slots": [],
 }
 _V11_GROUPS: dict[str, str] = {
@@ -2207,6 +2211,8 @@ _V11_GROUPS: dict[str, str] = {
     "pre_send_quiet_recheck": "E. 主动消息与群聊",
     "max_burst_parts": "E. 主动消息与群聊",
     "weather_provider": "C. 生活与状态",
+    "weather_api_host": "C. 生活与状态",
+    "group_streaming_enabled": "E. 主动消息与群聊",
     "schedule_custom_slots": "C. 生活与状态",
 }
 TYPES.update(_V11_TYPES)

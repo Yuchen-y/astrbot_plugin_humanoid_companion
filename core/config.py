@@ -47,7 +47,7 @@ ENUMS: dict[str, tuple[str, ...]] = {
     "inject_activity_context": ("off", "minimal", "medium", "full"),
     "schedule_time_granularity": ("flexible", "hour", "half_hour"),
     "cycle_description_style": ("default", "poetic", "plain"),
-    "weather_provider": ("auto", "amap", "owm", "wttr"),
+    "weather_provider": ("auto", "amap", "owm", "wttr", "qweather"),
     # M2 记忆模块
     "capture_group_mode": ("auto", "engagement_only", "keywords"),
     "retrieval_mode": ("auto", "keyword", "embedding"),

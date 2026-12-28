@@ -2,7 +2,7 @@
 
 > 本项目的开发代码均由 **DeepSeek V4.1 Flash 1214** 编写（模型驱动开发，人工仅做需求与验收）。
 
-AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.21（人物卡归属修复）**。
+AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪 + 心理层 + 状态注入 + 跨会话记忆 + 主动消息与群聊 + Web 面板与桥接 API。当前版本 **1.0.0-beta.22（群聊读空气与和风天气）**。
 
 > 配置建议先看 **[docs/DEFAULTS_REVIEW.md](docs/DEFAULTS_REVIEW.md)**（内置默认 / 推荐值 / 推荐理由 / 「你的填写」列）。
 
@@ -32,7 +32,8 @@ AstrBot 的拟人化陪伴插件：角色扮演 + 生活状态 + 关系与情绪
 | 主动消息 | `1.0.0-beta.18` | 「主动消息」页新增「等待触发」视图：可视化待发送消息数（在途 wake 消息 + 已到点/未到点的由头）、各目标冲动值与最近一次尝试/跳过原因；`/panel/proactive` 的 `waiting` 结构 | ✅ 已完成 |
 | 修复 | `1.0.0-beta.19` | 群聊不再发出「（不回…）」括号内心戏：群聊提示改为要求只输出 `[SILENT]`，响应阶段识别沉默/整句括号内心戏并清空回复（不发也不记事件）；活动改为默认每轮注入（`inject_activity_mode=always`），让她知道自己在干嘛；记忆摘要用昵称/「用户」而非 QQ 号，并说明不写号码；live 旧记忆中的 `[号码]` 占位已清理 | ✅ 已完成 |
 | 修复 | `1.0.0-beta.20` | 修复 Web「记忆」页「人物」栏恒显示「暂无数据」：面板读取 `memory_people`（`sqlite3.Row`）误用属性访问导致异常被吞；同时摘要写入人物卡时填入 `confidence`/`evidence_count`，live 历史人物行已回填 | ✅ 已完成 |
-| 修复 | `1.0.0-beta.21` | 人物卡归属修正：`relation_hints` 的 `target` 按昵称/QQ 号解析到真实用户，指向角色（角色/你/bot/小鲸鱼）的线索忽略，无法归属的群聊路人跳过，不再全部挂到 primary_user；`primary_user` 改为确定性取最后一位发言人；live 人物卡从关系记忆重建（17 张，备份 `companion_2026-12-28_pre_people_rebuild.db`） | ✅ 当前 |
+| 修复 | `1.0.0-beta.21` | 人物卡归属修正：`relation_hints` 的 `target` 按昵称/QQ 号解析到真实用户，指向角色（角色/你/bot/小鲸鱼）的线索忽略，无法归属的群聊路人跳过，不再全部挂到 primary_user；`primary_user` 改为确定性取最后一位发言人；live 人物卡从关系记忆重建（17 张，备份 `companion_2026-12-28_pre_people_rebuild.db`） | ✅ 已完成 |
+| 修复 | `1.0.0-beta.22` | 群聊不再把 `[SILENT]` 发到群里：新增 `on_waiting_llm_request` 钩子对群聊关闭流式输出（`group_streaming_enabled` 默认 false），使 `on_llm_response` 的沉默拦截能在发送前生效（流式会把文本先发给平台）；天气新增和风天气（QWeather）支持（`weather_provider=qweather` + `weather_api_key` + `weather_api_host`，GeoAPI 城市转经纬度并缓存） | ✅ 当前 |
 
 M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/companion export|import|bridge`、`/companion memory export`、AstrBot 插件页「拟人陪伴面板」可用）；M1–M4 全部完成。`1.0.0-beta.5` 按 `docs/DEFAULTS_REVIEW.md` 的推荐值统一设置全部 518 项默认值（`SCHEMA_DEFAULTS_FILLED = True`）。
 
@@ -60,13 +61,13 @@ M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/co
 
 ## 配置默认值策略
 
-**`1.0.0-beta.5` 起：`_conf_schema.json` 已按推荐值写入全部默认值（`1.0.0-beta.12` 后为 544 项）**（`SCHEMA_DEFAULTS_FILLED = True`，`core/defaults.py` 末尾 `_USER_DEFAULTS` 同步 `INTERNAL_DEFAULTS`），WebUI 里直接可见并修改，开箱即用。
+**`1.0.0-beta.5` 起：`_conf_schema.json` 已按推荐值写入全部默认值（当前 546 项）**（`SCHEMA_DEFAULTS_FILLED = True`，`core/defaults.py` 末尾 `_USER_DEFAULTS` 同步 `INTERNAL_DEFAULTS`），WebUI 里直接可见并修改，开箱即用。
 
 - **填写/复核清单**：[docs/DEFAULTS_REVIEW.md](docs/DEFAULTS_REVIEW.md)（或 `docs/defaults_review.json`）列出配置项的内置默认、推荐值、推荐理由与「你的填写」列。
 - **改默认值**：编辑清单或 JSON，然后运行 `TZ=Asia/Shanghai python scripts/apply_defaults.py`（或 `--from-md docs/DEFAULTS_REVIEW.md`）即可统一重写 `_conf_schema.json` + `core/defaults.py`（`--dry-run` 可先预览）。清单由 `scripts/gen_defaults_review.py` 生成。
 - 历史阶段（M1–M4）：schema 默认值曾按约定留空、由 `INTERNAL_DEFAULTS` 兜底；布尔开关当时先在 schema 填 `true` 以便在 WebUI 关闭。现在两者已一致。
 
-完整 544 个配置项见 `_conf_schema.json`，分组为：A 基础与模型（21）、B 角色与人设（65）、C 生活与状态（98）、D 记忆与知识（189）、E 主动消息与群聊（137）、F 注入与编排（20）、G 桥接/面板/日志（14）（实际分组以 `core/defaults.py` 的 `GROUPS` 为准）。其中 34 个「声明但无运行时代码读取」的键已在 schema 描述里标注「（预留）/（未生效）」，清单见 [docs/CONFIG_UNWIRED.md](docs/CONFIG_UNWIRED.md)；`python scripts/check_config_keys.py` 可校验声明/默认值/接线三方一致。
+完整 546 个配置项见 `_conf_schema.json`，分组为：A 基础与模型（21）、B 角色与人设（65）、C 生活与状态（99）、D 记忆与知识（189）、E 主动消息与群聊（138）、F 注入与编排（20）、G 桥接/面板/日志（14）（实际分组以 `core/defaults.py` 的 `GROUPS` 为准）。其中 34 个「声明但无运行时代码读取」的键已在 schema 描述里标注「（预留）/（未生效）」，清单见 [docs/CONFIG_UNWIRED.md](docs/CONFIG_UNWIRED.md)；`python scripts/check_config_keys.py` 可校验声明/默认值/接线三方一致。
 
 常用项：
 
@@ -204,6 +205,7 @@ M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/co
 - 回复后：`on_llm_response(priority=-10)` 结算情绪/好感/事件/心理层，耗时的日程/反思/LLM 情绪更新全部放到后台任务（失败只记日志，不影响回复）。
 - 所有钩子 fail-open：插件未就绪或报错时只记日志，不影响正常聊天。
 - 流式输出（`streaming_response`）下不依赖 `on_decorating_result`；注入在请求构造阶段完成，对流式/非流式都生效。
+- **群聊默认关闭流式**：`on_waiting_llm_request` 钩子对群聊事件设 `enable_streaming=False`（`group_streaming_enabled=false` 时），这样 `on_llm_response` 的清空/改写会在发送前生效——流式模式下文本在模型生成时已直接发给平台，`[SILENT]` 等沉默判定无法撤回。私聊仍保持宿主配置的流式设置。
 
 ## 主动消息与群聊（M3）
 
@@ -240,7 +242,7 @@ M4 已接入**Web 面板、桥接 API、外部 HTTP API 与导出导入**（`/co
 TZ=Asia/Shanghai python -m pytest tests/ -q
 ```
 
-当前：`390 passed`（`tests/test_core.py`、`tests/test_roleplay.py`、`tests/test_memory.py`、`tests/test_proactive.py`、`tests/test_panel_bridge.py`、`tests/test_integration.py`、`tests/test_lili_ext.py`、`tests/test_life_ext.py`、`tests/test_memory_ext.py`、`tests/test_config_keys.py`、`tests/test_v12_ext.py`、`tests/test_v13_ext.py`、`tests/test_v14_ext.py`、`tests/test_v19_ext.py`）。测试覆盖配置默认/校验/键一致性、时钟、数据库、去重与文本工具；角色卡/关系/情绪/身体/日程/心理层/主人/群聊风格/输入状态/更新器/衣装/人际规则/思考引导；记忆受众/可见性/披露/守卫/分类/存储/写入/总结/检索/注入/核心/人物卡/维护/历史导入/服务/知识图谱/归档恢复/审计/新工具；主动消息冲动/校验/分条/闸门/候选/群状态/投递/引擎/wake 钩子/事件接入/dry_run/LLM 闸门/熔断/等待触发视图/命令；沉默回复拦截/活动默认注入/记忆说话人昵称；桥接 API/面板（25 接口，含事件/日程/备份下载/.db 导入/角色管理/角色改 ID/关系改数值/配置分域）/外部 HTTP API/导出导入/命令集成/初始化注册；注入构造器、插件钩子、指令组与叶子派发、按角色人设覆盖、角色改 ID/删除回退、关系改数值、指令组管理员权限、lili_state 迁移、记忆钩子与命令。
+当前：`404 passed`（`tests/test_core.py`、`tests/test_roleplay.py`、`tests/test_memory.py`、`tests/test_proactive.py`、`tests/test_panel_bridge.py`、`tests/test_integration.py`、`tests/test_lili_ext.py`、`tests/test_life_ext.py`、`tests/test_memory_ext.py`、`tests/test_config_keys.py`、`tests/test_v12_ext.py`、`tests/test_v13_ext.py`、`tests/test_v14_ext.py`、`tests/test_v19_ext.py`、`tests/test_v22_ext.py`）。测试覆盖配置默认/校验/键一致性、时钟、数据库、去重与文本工具；角色卡/关系/情绪/身体/日程/心理层/主人/群聊风格/输入状态/更新器/衣装/人际规则/思考引导；群聊流式关闭与沉默拦截；记忆受众/可见性/披露/守卫/分类/存储/写入/总结/检索/注入/核心/人物卡/维护/历史导入/服务/知识图谱/归档恢复/审计/新工具；主动消息冲动/校验/分条/闸门/候选/群状态/投递/引擎/wake 钩子/事件接入/dry_run/LLM 闸门/熔断/等待触发视图/命令；沉默回复拦截/活动默认注入/记忆说话人昵称；桥接 API/面板（25 接口，含事件/日程/备份下载/.db 导入/角色管理/角色改 ID/关系改数值/配置分域）/外部 HTTP API/导出导入/命令集成/初始化注册；注入构造器、插件钩子、指令组与叶子派发、按角色人设覆盖、角色改 ID/删除回退、关系改数值、指令组管理员权限、lili_state 迁移、记忆钩子与命令。
 
 ## 已知限制（M4）
 
@@ -254,7 +256,8 @@ TZ=Asia/Shanghai python -m pytest tests/ -q
 - embedding / rerank 依赖宿主 provider；未配置时自动退回关键词检索。
 - 记忆总结、画像更新、情绪 LLM 更新需要可用的 LLM provider；不可用时只走规则/模板路径。
 - 日程 LLM 生成（`schedule_llm_enabled=true`）与情绪 LLM 更新（`mood_use_llm_for_delta=true`）在无 provider 时自动退回规则。
-- 天气支持高德 Web服务（填 `weather_api_key`，`weather_provider=auto/amap`）与 OpenWeatherMap（`weather_provider=owm`）；未配置 Key 时走 wttr.in（国内可能不准）。高德需使用「Web服务」类型 Key（不是 Web端 JS API Key）。
+- 天气支持和风天气（`weather_provider=qweather`，填 `weather_api_key` + `weather_api_host`，API Host 为控制台分配的 `xxx.qweatherapi.com`）、高德 Web服务（`weather_provider=auto/amap` + `weather_api_key`）与 OpenWeatherMap（`weather_provider=owm` + `weather_api_key`）；未配置 Key 时走 wttr.in（国内可能不准）。高德需使用「Web服务」类型 Key（不是 Web端 JS API Key）。
+- 群聊默认关闭流式输出（`group_streaming_enabled=false`），以便在发送前拦截 `[SILENT]`/括号内心戏；如需恢复流式可设为 `true`，但沉默回复可能已被发出。
 - 合并能力中，`docs/CONFIG_UNWIRED.md` 所列 34 个键为预留/未生效（如日程打断、多 bot 兄弟对话、核心整理定时任务、作用域/群话题记忆等），仅做配置声明与说明，未实现运行时行为。
 - 主动消息 `llm_gate` 会额外调用一次 LLM 判定是否发送，费用与延迟随调用量增加；`dry_run` 不会写账本与状态。
 - `outfit` 衣装按场景/时段模板生成，未接入图片/换装资源。

@@ -68,6 +68,13 @@ except Exception:  # 独立测试环境：提供最小桩
             return deco
 
         @staticmethod
+        def on_waiting_llm_request(*args: Any, **kwargs: Any):
+            def deco(fn):
+                return fn
+
+            return deco
+
+        @staticmethod
         def command(*args: Any, **kwargs: Any):
             def deco(fn):
                 return fn
@@ -450,7 +457,7 @@ class HumanoidCompanionPlugin(Star):
         try:
             self._build(config)
             self._ready = True
-            logger.info("[%s] 已加载（v1.0.0-beta.21）：数据目录 %s", PLUGIN_NAME, self.data_dir)
+            logger.info("[%s] 已加载（v1.0.0-beta.22）：数据目录 %s", PLUGIN_NAME, self.data_dir)
         except Exception as exc:  # 初始化失败不抛出，插件保持可查看错误
             self._error = f"{type(exc).__name__}: {exc}"
             logger.error("[%s] 初始化失败：%s", PLUGIN_NAME, self._error, exc_info=True)
@@ -730,6 +737,24 @@ class HumanoidCompanionPlugin(Star):
             logger.debug("消息观察失败: %s", exc)
 
     # ------------------------------------------------------------------ 注入
+    @filter.on_waiting_llm_request()
+    async def on_waiting_llm_request(self, event: Any) -> None:
+        """群聊关闭流式输出：流式会在 on_llm_response 之前就把文本发给平台，
+        导致 [SILENT]/括号内心戏等「不发送」判定失效；群聊改用非流式，
+        由 on_llm_response 在发送前统一清空。
+        """
+        try:
+            if self._error or not self._ready:
+                return
+            if not self.config.get_bool("enabled", True):
+                return
+            if self.config.get_bool("group_streaming_enabled", False):
+                return
+            if _is_group(event):
+                _set_extra(event, "enable_streaming", False)
+        except Exception as exc:
+            logger.debug("等待 LLM 钩子处理失败（已忽略）：%s", exc)
+
     @filter.on_llm_request(priority=-10)
     async def on_llm_request(self, event: Any, req: Any) -> None:
         """注入角色卡（稳定块）与动态状态（临时块）。"""

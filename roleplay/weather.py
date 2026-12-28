@@ -1,4 +1,9 @@
-"""天气：可选外部接口（wttr.in / OpenWeatherMap），带缓存与超时；失败静默。
+"""天气：可选外部接口（wttr.in / 高德 / OpenWeatherMap / 和风天气），带缓存与超时；失败静默。
+
+和风天气（QWeather）使用新版个人 API Host（`https://{host}/weather/v1/current/{lat}/{lon}`），
+需要同时配置 `weather_provider=qweather`、`weather_api_key`（API KEY）与
+`weather_api_host`（控制台分配的 API Host，如 `abcxyz.qweatherapi.com`）。
+城市名会先经 GeoAPI `/geo/v2/city/lookup` 转成经纬度并缓存。
 
 P1-7：`weather_affects_body` 让天气真正影响身体——
 - `effect()` 把缓存的天气文本归类为 rain/snow/cold/hot/sunny，给出精力消耗倍率、
@@ -153,10 +158,20 @@ class WeatherManager:
     def api_key(self) -> str:
         return self.config.get_str("weather_api_key").strip()
 
+    def api_host(self) -> str:
+        """和风天气 API Host（去掉协议与结尾斜杠）。"""
+        host = self.config.get_str("weather_api_host").strip()
+        if not host:
+            return ""
+        if "://" in host:
+            parsed = urllib.parse.urlparse(host)
+            host = parsed.netloc or host
+        return host.rstrip("/")
+
     def provider(self) -> str:
-        """天气数据源：auto / amap / owm / wttr。"""
+        """天气数据源：auto / amap / owm / wttr / qweather。"""
         prov = (self.config.get_str("weather_provider") or "auto").strip().lower()
-        if prov not in ("auto", "amap", "owm", "wttr"):
+        if prov not in ("auto", "amap", "owm", "wttr", "qweather"):
             prov = "auto"
         return prov
 
@@ -166,6 +181,8 @@ class WeatherManager:
         has_key = bool(self.api_key())
         if prov == "auto":
             return "amap" if has_key else "wttr"
+        if prov == "qweather":
+            return "qweather" if (has_key and self.api_host()) else "wttr"
         if prov in ("amap", "owm") and not has_key:
             return "wttr"
         return prov
@@ -224,7 +241,7 @@ class WeatherManager:
 
     # ------------------------------------------------------------------ 拉取
     def source_url(self, prov: str, loc: str, key: str) -> tuple[str, Any]:
-        """返回 (url, parser)。amap 需要两次请求，由 _refresh_amap 处理。"""
+        """返回 (url, parser)。amap/qweather 需要两次请求，由各自的 _refresh_* 处理。"""
         if prov == "owm":
             url = (
                 "https://api.openweathermap.org/data/2.5/weather?q="
@@ -243,6 +260,12 @@ class WeatherManager:
                 + "&extensions=base"
             )
             return url, self._parse_amap
+        if prov == "qweather":
+            host = self.api_host()
+            if host:
+                base = host if "://" in host else f"https://{host}"
+                return f"{base}/weather/v1/current/{loc}", self._parse_qweather
+            return "", self._parse_qweather
         url = "https://wttr.in/" + urllib.parse.quote(loc) + "?format=j1&lang=zh"
         return url, self._parse
 
@@ -273,6 +296,8 @@ class WeatherManager:
             async with aiohttp.ClientSession() as session:
                 if prov == "amap":
                     text = await self._refresh_amap(session, loc, key, kwargs)
+                elif prov == "qweather":
+                    text = await self._refresh_qweather(session, loc, key, kwargs)
                 else:
                     url, parser = self.source_url(prov, loc, key)
                     payload = await self._fetch_json(session, url, kwargs)
@@ -291,6 +316,119 @@ class WeatherManager:
                 logger.debug("天气接口返回 %s", resp.status)
                 return None
             return await resp.json(content_type=None)
+
+    # ------------------------------------------------------------------ 和风天气（QWeather）
+    @staticmethod
+    def _parse_coord(loc: str) -> tuple[float, float] | None:
+        """解析 "经度,纬度"（或 "纬度,经度"，按 |值|>90 自动判断）。"""
+        parts = [p.strip() for p in str(loc or "").split(",")]
+        if len(parts) != 2:
+            return None
+        try:
+            a, b = float(parts[0]), float(parts[1])
+        except ValueError:
+            return None
+        if abs(a) > 90 and abs(b) <= 90:
+            lon, lat = a, b
+        elif abs(b) > 90 and abs(a) <= 90:
+            lat, lon = a, b
+        else:
+            lon, lat = a, b  # 按和风文档默认顺序：经度,纬度
+        if abs(lat) > 90 or abs(lon) > 180:
+            return None
+        return lat, lon
+
+    async def _qweather_geo(
+        self, session: Any, loc: str, key: str, kwargs: dict[str, Any]
+    ) -> tuple[float, float] | None:
+        """和风 GeoAPI：城市名 / LocationID / 经纬度 → (纬度, 经度)，结果缓存到 meta。"""
+        coord = self._parse_coord(loc)
+        if coord is not None:
+            return coord
+        cache_key = f"weather_qgeo:{loc}"
+        cached = self.db.get_meta(cache_key)
+        if isinstance(cached, dict) and cached.get("lat") is not None and cached.get("lon") is not None:
+            try:
+                return float(cached["lat"]), float(cached["lon"])
+            except (TypeError, ValueError):
+                pass
+        host = self.api_host()
+        if not host:
+            return None
+        base = host if "://" in host else f"https://{host}"
+        url = f"{base}/geo/v2/city/lookup?location={urllib.parse.quote(loc)}&number=1&lang=zh"
+        kw = dict(kwargs)
+        kw["headers"] = {"X-QW-Api-Key": key}
+        payload = await self._fetch_json(session, url, kw)
+        if not isinstance(payload, dict) or str(payload.get("code", "")) != "200":
+            return None
+        locations = payload.get("location") or []
+        if not locations or not isinstance(locations[0], dict):
+            return None
+        try:
+            lat = float(locations[0].get("lat"))
+            lon = float(locations[0].get("lon"))
+        except (TypeError, ValueError):
+            return None
+        self.db.set_meta(cache_key, {"lat": lat, "lon": lon})
+        return lat, lon
+
+    async def _refresh_qweather(self, session: Any, loc: str, key: str, kwargs: dict[str, Any]) -> str:
+        host = self.api_host()
+        if not host or not key:
+            return ""
+        geo = await self._qweather_geo(session, loc, key, kwargs)
+        if geo is None:
+            return ""
+        lat, lon = geo
+        base = host if "://" in host else f"https://{host}"
+        url = f"{base}/weather/v1/current/{lat:.2f}/{lon:.2f}?lang=zh"
+        kw = dict(kwargs)
+        kw["headers"] = {"X-QW-Api-Key": key}
+        payload = await self._fetch_json(session, url, kw)
+        if payload is None:
+            return ""
+        return self._parse_qweather(payload)
+
+    @staticmethod
+    def _parse_qweather(payload: Any) -> str:
+        """解析和风天气新版实时天气负载（/weather/v1/current）。"""
+        try:
+            if not isinstance(payload, dict):
+                return ""
+            condition = payload.get("condition") or {}
+            desc = str(condition.get("text", "") or "").strip()
+            temp = (payload.get("temperature") or {}).get("value", "")
+            feels = (payload.get("feelsLike") or {}).get("value", "")
+            humidity = payload.get("humidity", "")
+            bits: list[str] = []
+            if desc:
+                bits.append(desc)
+            if temp != "" and temp is not None:
+                try:
+                    bits.append(f"{round(float(temp))}°C")
+                except (TypeError, ValueError):
+                    pass
+            if feels != "" and feels is not None:
+                try:
+                    t_val = round(float(temp)) if temp not in ("", None) else None
+                    f_val = round(float(feels))
+                    if t_val is None or f_val != t_val:
+                        bits.append(f"体感{f_val}°C")
+                except (TypeError, ValueError):
+                    pass
+            if humidity != "" and humidity is not None:
+                try:
+                    # 新版接口湿度是 0~1 小数，换算成百分比
+                    pct = float(humidity)
+                    if 0 <= pct <= 1:
+                        pct *= 100
+                    bits.append(f"湿度{round(pct)}%")
+                except (TypeError, ValueError):
+                    pass
+            return "，".join(bits)
+        except Exception:
+            return ""
 
     async def _amap_adcode(self, session: Any, loc: str, key: str, kwargs: dict[str, Any]) -> str:
         """高德 geocode：城市名 → adcode（缓存到 meta；失败返回 ""）。"""

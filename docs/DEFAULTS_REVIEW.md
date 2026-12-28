@@ -1,11 +1,11 @@
 # 默认值确认清单（统一设置正式默认值）
 
 > 生成方式：`python scripts/gen_defaults_review.py`（从 `core/defaults.py` 与 `_conf_schema.json` 自动生成）
-> 共 **544** 项配置（A21 / B65 / C98 / D189 / E137 / F20 / G14）。
+> 共 **546** 项配置（A21 / B65 / C99 / D189 / E138 / F20 / G14）。
 
 > 提示：AstrBot 的人设卡默认即可——本插件的角色设定是自带的，不依赖 AstrBot 人设卡（`系统提示词` 为空也能跑）。
 
-**状态**：自 `1.0.0-beta.5` 起，已按本文档的推荐值统一写入全部 544 项正式默认值（`_conf_schema.json` 的 `default` 已填、`core/defaults.py` 末尾 `_USER_DEFAULTS` 同步 `INTERNAL_DEFAULTS`、`SCHEMA_DEFAULTS_FILLED = True`）。
+**状态**：自 `1.0.0-beta.5` 起，已按本文档的推荐值统一写入全部 546 项正式默认值（`_conf_schema.json` 的 `default` 已填、`core/defaults.py` 末尾 `_USER_DEFAULTS` 同步 `INTERNAL_DEFAULTS`、`SCHEMA_DEFAULTS_FILLED = True`）。
 
 本文档用于**复核与后续调整**：
 
@@ -113,8 +113,9 @@
 | --- | --- | --- | --- | --- | --- |
 | `city` | string | （空） | （空） |  | 所在城市；示例：如 `上海` |
 | `weather_location` | string | （空） | （空） |  | 天气城市；示例：填城市名，如 `杭州`；留空 = 沿用 city |
-| `weather_api_key` | string | （空） | （空） |  | 天气 API Key（高德 Web服务 Key / OpenWeatherMap Key）；示例：高德 Web服务 Key（或 OpenWeatherMap Key）；留空 = 走 wttr.in（国内不准） |
-| `weather_provider` | string | auto | auto |  | 天气数据源 |
+| `weather_api_key` | string | （空） | （空） |  | 天气 API Key（高德 Web服务 Key / OpenWeatherMap Key / 和风天气 Key）；示例：高德 Web服务 Key / OpenWeatherMap Key / 和风天气 API KEY；留空 = 走 wttr.in（国内不准） |
+| `weather_provider` | string | auto | auto |  | 天气数据源；示例：auto / amap / owm / wttr / qweather；auto = 有 Key 用高德，否则 wttr.in；qweather 还需填 weather_api_host |
+| `weather_api_host` | string | （空） | （空） |  | 和风天气 API Host；示例：和风天气控制台分配的 API Host（如 `abcxyz.qweatherapi.com`）；仅 weather_provider=qweather 时需要 |
 | `weather_proxy` | string | （空） | （空） |  | 天气请求代理；示例：天气请求代理，如 `http://127.0.0.1:7890` |
 | `llm_provider_id` | string | （空） | （空） |  | 后台任务模型（未选择 = 跟随 AstrBot 当前对话模型）；示例：后台任务模型 ID；留空 = 用当前对话模型 |
 | `llm_fallback_provider_id` | string | （空） | （空） |  | 备用模型（主模型失败时回退） |
@@ -262,7 +263,7 @@
 | `master_defend_note` | string | （空） | （空） |  | 护短时追加的提示 |
 | `stage_guidance_enabled` | bool | true | true |  | 关系阶段引导 |
 
-### C. 生活与状态（98 项）
+### C. 生活与状态（99 项）
 
 | 键 | 类型 | 内置默认 | 推荐值 | 你的填写 | 说明 |
 | --- | --- | --- | --- | --- | --- |
@@ -289,7 +290,7 @@
 | `night_deep_sleep_ratio` | float | 0.5 | 0.5 |  | 深睡比例 |
 | `show_sleep_window` | bool | true | true |  | 注入睡眠窗口 |
 | `weather_enabled` | bool | true | true |  | 启用天气 |
-| `weather_api_key` | string | （空） | （空） |  | 天气 API Key（高德 Web服务 Key / OpenWeatherMap Key） |
+| `weather_api_key` | string | （空） | （空） |  | 天气 API Key（高德 Web服务 Key / OpenWeatherMap Key / 和风天气 Key） |
 | `weather_location` | string | （空） | （空） |  | 天气城市 |
 | `weather_refresh_minutes` | int | 60 | 60 |  | 天气刷新间隔（分钟） |
 | `weather_proxy` | string | （空） | （空） |  | 天气请求代理 |
@@ -363,6 +364,7 @@
 | `group_style_enabled` | bool | true | true |  | 群聊黑话/表达学习 |
 | `use_llm_schedule` | bool | true | true |  | 用 LLM 生成日程 |
 | `weather_provider` | string | auto | auto |  | 天气数据源 |
+| `weather_api_host` | string | （空） | （空） |  | 和风天气 API Host |
 | `schedule_custom_slots` | list | [] | [] |  | 自定义日程（留空 = 自动生成） |
 
 ### D. 记忆与知识（189 项）
@@ -559,7 +561,7 @@
 | `retrieval_rerank_circuit_cooldown_seconds` | int | 300 | 300 |  | 重排熔断冷却时间（秒） |
 | `summary_auto_drain_limit_sessions` | int | 2 | 2 |  | after_turn 自动补总结的会话数上限 |
 
-### E. 主动消息与群聊（137 项）
+### E. 主动消息与群聊（138 项）
 
 | 键 | 类型 | 内置默认 | 推荐值 | 你的填写 | 说明 |
 | --- | --- | --- | --- | --- | --- |
@@ -700,6 +702,7 @@
 | `group_min_urge` | float | 0.5 | 0.5 |  | 群聊触发最小冲动值 |
 | `pre_send_quiet_recheck` | bool | true | true |  | 发送前安静时段复核 |
 | `max_burst_parts` | int | 4 | 4 |  | 连发消息最多段数 |
+| `group_streaming_enabled` | bool | false | false |  | 群聊流式输出 |
 
 ### F. 注入与编排（20 项）
 
@@ -724,7 +727,7 @@
 | `injection_debug_max_chars` | int | 12000 | 12000 |  | 注入调试日志最大字符 |
 | `inject_persona_block_tokens` | int | 300 | 300 |  | 人物卡/画像注入预算 |
 | `inject_cross_session_block_tokens` | int | 200 | 200 |  | 跨会话近况注入预算 |
-| `inject_activity_mode` | string | on_ask | on_ask |  | 当前活动/日程注入策略 |
+| `inject_activity_mode` | string | always | always |  | 当前活动/日程注入策略 |
 
 ### G. 桥接 / 面板 / 日志（14 项）
 

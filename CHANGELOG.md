@@ -1,7 +1,34 @@
 # Changelog
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的预发布节奏：
-M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`，合并补全与配置诚实化 = `1.0.0-beta.11`，默认值调优与高德天气 = `1.0.0-beta.12`，角色管理与概览修复 = `1.0.0-beta.13`，按角色人设与配置分域 = `1.0.0-beta.14`，面板弹窗修复 = `1.0.0-beta.15`，角色改 ID 与指令组权限 = `1.0.0-beta.16`，Web 日程页签 = `1.0.0-beta.17`，主动消息等待触发视图 = `1.0.0-beta.18`，沉默判定与活动注入修复 = `1.0.0-beta.19`，人物栏修复 = `1.0.0-beta.20`，人物卡归属修复 = `1.0.0-beta.21`。
+M1 = `1.0.0-beta.1`，M2 = `1.0.0-beta.2`，M3 = `1.0.0-beta.3`，M4 = `1.0.0-beta.4`，默认值 = `1.0.0-beta.5`，桥接修复 = `1.0.0-beta.6`，桥接注入修复 = `1.0.0-beta.7`，配置页中文说明与模型下拉 = `1.0.0-beta.8`，界面美化与模型下拉默认项 = `1.0.0-beta.9`，面板备份/导入按钮 = `1.0.0-beta.10`，合并补全与配置诚实化 = `1.0.0-beta.11`，默认值调优与高德天气 = `1.0.0-beta.12`，角色管理与概览修复 = `1.0.0-beta.13`，按角色人设与配置分域 = `1.0.0-beta.14`，面板弹窗修复 = `1.0.0-beta.15`，角色改 ID 与指令组权限 = `1.0.0-beta.16`，Web 日程页签 = `1.0.0-beta.17`，主动消息等待触发视图 = `1.0.0-beta.18`，沉默判定与活动注入修复 = `1.0.0-beta.19`，人物栏修复 = `1.0.0-beta.20`，人物卡归属修复 = `1.0.0-beta.21`，群聊流式关闭与和风天气 = `1.0.0-beta.22`。
+
+## 1.0.0-beta.22 — 群聊读空气（流式关闭）与和风天气（2026-12-28）
+
+> 需求（m11666）：读空气还是有点问题，会发送 `[SILENT]`，群聊 139571769 有案例；另外天气 API 支持一下和风天气的 API Key。
+
+### 修复
+
+- **群聊仍发出 `[SILENT]`**：根因不在沉默判定本身，而在宿主开启了流式输出（大肥鱼 profile `provider_settings.streaming_response=true`）。群聊文本在模型生成过程中就通过 `TextDelta` 流式发给平台，插件的 `on_llm_response` 清空要等整轮生成结束（`_complete_with_assistant_response` 之后）才执行，此时 `[SILENT]` 早已发出；且 `ResultDecorateStage` 遇到 `STREAMING_RESULT` 直接返回，`on_decorating_result` 也无法拦截。
+  - 新增 `@filter.on_waiting_llm_request()` 钩子：在 `prepare_agent_input` 阶段（`run_turn` 之前、消息确定要调用 LLM 时）对群聊事件写 `enable_streaming=False`；AstrBot 随后的 `input.streaming` 与 `MainAgentSession._build_config` 的 `streaming_response` 会按该覆盖值生效，模型不再流式输出，`on_llm_response` 的沉默判定即可在发送前清空回复。
+  - 新增配置 `group_streaming_enabled`（bool，默认 `false`，E 组）：设为 `true` 可恢复群聊流式，但沉默回复可能被发出；私聊不受影响（仍跟随宿主流式设置）。
+  - `_FilterStub` 补 `on_waiting_llm_request` 测试桩。
+
+### 新增
+
+- **和风天气（QWeather）**：`weather_provider` 新增取值 `qweather`；`weather_api_key` 填和风 API KEY；新增配置 `weather_api_host`（string，默认空，C 组）填控制台分配的 API Host（如 `abcxyz.qweatherapi.com`；旧 `devapi.qweather.com` 已返回 403 invalid-host）。
+  - 城市名经 GeoAPI `GET https://{host}/geo/v2/city/lookup?location=...&number=1&lang=zh` 转经纬度并缓存到 meta `weather_qgeo:{地点}`（也支持直接填 `经度,纬度`）；实时天气 `GET https://{host}/weather/v1/current/{lat}/{lon}?lang=zh`，请求头 `X-QW-Api-Key`；
+  - 解析 `condition.text`、`temperature.value`、`feelsLike.value`、`humidity`（新版为 0~1 小数，自动换算百分比），输出如「少云，32°C，体感34°C，湿度69%」；
+  - `weather_provider=qweather` 但缺 Key 或 API Host 时回退 wttr.in；`weather_provider` 的枚举约束同步加入 `qweather`；`scripts/gen_defaults_review.py` 与 `docs/DEFAULTS_REVIEW.md` / `docs/defaults_review.json` 重新生成（546 键）。
+
+### 变更
+
+- 配置项 544 → 546（`weather_api_host`、`group_streaming_enabled`）；`tests/test_core.py` 分组数断言更新；版本 `1.0.0-beta.22`；README 版本行/路线表/配置数量/已知限制/测试数（404）。
+
+### 测试
+
+- 新增 `tests/test_v22_ext.py`（11 个）：群聊钩子关闭流式、私聊不变、`group_streaming_enabled=true` 恢复、插件禁用不动事件；和风 provider 选择与回退、API Host 归一化、坐标解析、实时天气解析（含体感去重/湿度换算）、GeoAPI 查询与缓存、完整 refresh 流程、直接经纬度跳过 GeoAPI。
+- 全套 `404 passed`；`python3 scripts/check_config_keys.py` 通过（546 声明键、未接线 34 项均在白名单）。
 
 ## 1.0.0-beta.21 — 人物卡归属修复（2026-12-28）
 

@@ -675,16 +675,22 @@
     "default": true
   },
   "weather_api_key": {
-    "description": "天气 API Key（高德 Web服务 Key / OpenWeatherMap Key）",
+    "description": "天气 API Key（高德 Web服务 Key / OpenWeatherMap Key / 和风天气 Key）",
     "type": "string",
-    "hint": "配合 weather_provider 使用：amap=高德 Web服务 key（推荐，国内准，中文名自动转 adcode）；owm=OpenWeatherMap key；auto 时填了 OWM key 用 OWM，否则用 wttr.in（国内不准）。",
+    "hint": "配合 weather_provider 使用：amap=高德 Web服务 key（中文名自动转 adcode）；owm=OpenWeatherMap key；qweather=和风天气 API KEY（需同时填 weather_api_host）；auto 时填了 Key 用高德，否则用 wttr.in（国内不准）。",
     "default": ""
   },
   "weather_provider": {
     "description": "天气数据源",
     "type": "string",
-    "hint": "auto：有 Key 用高德，否则 wttr.in；amap：高德 Web服务；owm：OpenWeatherMap；wttr：wttr.in（免 Key）。",
+    "hint": "auto：有 Key 用高德，否则 wttr.in；amap：高德 Web服务；owm：OpenWeatherMap；qweather：和风天气（填 weather_api_key + weather_api_host，缺任一则回退 wttr.in）；wttr：wttr.in（免 Key）。",
     "default": "auto"
+  },
+  "weather_api_host": {
+    "description": "和风天气 API Host",
+    "type": "string",
+    "hint": "仅 weather_provider=qweather 时需要。填和风天气控制台分配的 API Host，如 abcxyz.qweatherapi.com（带不带 https:// 均可）。旧版 devapi.qweather.com 已不可用。",
+    "default": ""
   },
   "weather_location": {
     "description": "天气城市",
@@ -3320,5 +3326,11 @@
     "type": "int",
     "hint": "单条主动消息允许拆分为多段发送时的最大段数。",
     "default": 4
+  },
+  "group_streaming_enabled": {
+    "description": "群聊流式输出",
+    "type": "bool",
+    "hint": "默认关闭（推荐）：群聊改用非流式，模型输出的 [SILENT]/括号内心戏等在发送前被拦截、不发送。开启后恢复 AstrBot 的流式输出，但文本会在生成时先发给平台，沉默判定无法撤回（会出现 [SILENT] 被发到群里）。",
+    "default": false
   }
 }
